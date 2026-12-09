@@ -12,6 +12,7 @@ import(
 	"strings"
 	"syscall"
 	"time"
+	"compile-sidecar/internal/fs"
 )
 
 func main(){
@@ -22,6 +23,17 @@ func main(){
 	if token == "" {
 		logger.Fatal("SIDECAR_TOKEN environment variable is required")
 	}
+	// binding workspace
+	workspaceDir := os.Getenv("WORKSPACE_DIR")
+	if workspaceDir == "" {
+		workspaceDir = "."
+	}
+	fsHandler, err := fs.NewHandler(workspaceDir)
+	if err != nil {
+		logger.Fatalf("failed to open workspace %q: %v", workspaceDir, err)
+	}
+	defer fsHandler.Close()   // defer executes in LIFO order
+
 	// 1. Bind to 127.0.0.1:0 so the OS picks a free local port.
 	ln,err := net.Listen("tcp" , "127.0.0.1:0")
 	if err != nil {
@@ -36,6 +48,12 @@ func main(){
 		w.WriteHeader(http.StatusOK)
 		_,_ = w.Write([]byte(`{"status":"ok"}`))
 	})
+	
+	//Wire the file endpoints (automatically protected by authMiddleware below)
+	mux.HandleFunc("GET /fs/tree", fsHandler.HandleTree)
+	mux.HandleFunc("GET /fs/file", fsHandler.HandleReadFile)
+	mux.HandleFunc("PUT /fs/file", fsHandler.HandleWriteFile)
+
 
 	srv := &http.Server{
 		Handler:	authMiddleware(token , mux),
