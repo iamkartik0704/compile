@@ -2,6 +2,7 @@ package fs
 import (
 	"net/http"
 	"os"
+	"archive/tar"            // needed for ExportTar workspace archiving
 	"errors"
 	"io"
 	"encoding/json"
@@ -10,10 +11,16 @@ import (
 )
 const maxWriteBytes = 10 << 20  // 10 MB as we are using left shift bitwise operator ie. 10*2^20
 
+// sentinel error when workspace exceeds the sandbox archive cap
+var ErrArchiveTooLarge = errors.New("workspace exceeds maximum archive size")
+
 var ignoredDirs = map[string]bool{
-		".git" : true,
+		".git" :	 true,
 		"node_modules" : true,
-		"dist" : true,
+		"dist" :	 true,
+		"build":  	 true, // [ADDED] skip common build/cache folders during walk & archive
+		"target":        true, // [ADDED]
+		"__pycache__":   true, // [ADDED]   we havent added heavy compilors as they would beforehand exceed the cap
 	}
 // this refers to the folders which we need to ignore
 
@@ -42,6 +49,78 @@ func NewHandler(workspaceDir string)(*Handler ,error){
 func (h *Handler) Close() error{
 	return h.root.Close()
 }
+
+// >>> [ADDED] ExportTar streams jailed regular workspace files into a tar archive
+// so internal/sandbox can hydrate multi-file projects into Docker without breaking os.Root.
+func (h *Handler) ExportTar(w io.Writer, maxBytes int64) error {
+	tw := tar.NewWriter(w)
+	var totalBytes int64
+
+	err := iofs.WalkDir(h.root.FS(), ".", func(path string, d iofs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if path == "." {
+			return nil
+		}
+		if d.IsDir() {
+			if ignoredDirs[d.Name()] {
+				return iofs.SkipDir
+			}
+			return tw.WriteHeader(&tar.Header{
+				Name:     path + "/",
+				Typeflag: tar.TypeDir,
+				Mode:     0o755,
+				Uid:      1000,
+				Gid:      1000,
+			})
+		}
+
+		// Skip symlinks, sockets, and special files to prevent symlink escapes.
+		if !d.Type().IsRegular() {
+			return nil
+		}
+
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		// we are also preventing a heavy file to enter the RAM
+		if maxBytes > 0 && totalBytes+info.Size() > maxBytes {
+			return ErrArchiveTooLarge
+		}
+
+		data, err := h.root.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		totalBytes += int64(len(data))
+		if maxBytes > 0 && totalBytes > maxBytes {
+			return ErrArchiveTooLarge
+		}
+
+		hdr := &tar.Header{
+			Name:     path,
+			Typeflag: tar.TypeReg,
+			Mode:     0o644,
+			Size:     int64(len(data)),
+			Uid:      1000,
+			Gid:      1000,
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			return err
+		}
+		_, err = tw.Write(data)
+		return err
+	})
+	if err != nil {
+		_ = tw.Close()
+		return err
+	}
+	return tw.Close()
+}
+// <<< [END ADDED]
+
 // here close is the method name which takes no args and return an error
 
 
@@ -53,7 +132,7 @@ func (h *Handler) Close() error{
 
 // GET /fs/tree
 func (h *Handler) HandleTree(w http.ResponseWriter, r *http.Request) {
-	var entries []TreeEntry
+	entries := make([]TreeEntry, 0)
 
 	err := iofs.WalkDir(h.root.FS(), ".", func(path string, d iofs.DirEntry, err error) error {
 		if err != nil {
