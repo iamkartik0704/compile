@@ -94,5 +94,40 @@ export class SelectFilesResult {
     }
 }
 
+export class SetCompilerResult {
+    /**
+     * Creates a new SetCompilerResult instance.
+     * @param {Partial<SetCompilerResult>} [$$source = {}] - The source object to create the SetCompilerResult.
+     */
+    constructor($$source = {}) {
+        if (!("success" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["success"] = false;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["error"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SetCompilerResult instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {SetCompilerResult}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SetCompilerResult(/** @type {Partial<SetCompilerResult>} */($$parsedSource));
+    }
+}
+
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);

@@ -8,6 +8,7 @@ import {
   GitService,
   SandboxService,
   WatcherService,
+  LSPService,
   KeyringService,
   WindowService,
   PTYService,
@@ -140,9 +141,41 @@ export function installWailsApiBridge() {
         error: "Multi-window not yet implemented in Wails",
       };
     },
-    send: (channel) => warnNotMigrated(`send:${channel}`),
-    invoke: async (channel) => {
-      warnNotMigrated(`invoke:${channel}`);
+    send: (channel, data) => {
+      if (channel === "lsp:document-open") {
+        LSPService.DocumentOpen(
+          data?.filePath || "",
+          data?.text ?? "",
+          data?.languageId || "plaintext",
+        );
+        return;
+      }
+      if (channel === "lsp:document-change") {
+        LSPService.DocumentChange(
+          data?.filePath || "",
+          data?.text ?? "",
+          data?.languageId || "plaintext",
+        );
+        return;
+      }
+      if (channel === "lsp:document-close") {
+        LSPService.DocumentClose(
+          data?.filePath || "",
+          data?.languageId || "plaintext",
+        );
+        return;
+      }
+      console.warn(`[wails-bridge] Unhandled send channel: ${channel}`);
+    },
+    invoke: async (channel, ...args) => {
+      if (channel === "lsp:get-cached-diagnostics") {
+        const filePath = args[0]?.filePath || "";
+        return (await LSPService.GetCachedDiagnostics(filePath)) || [];
+      }
+      if (channel === "lsp-status") {
+        return await LSPService.GetStatus(args[0] || "");
+      }
+      console.warn(`[wails-bridge] Unhandled invoke channel: ${channel}`);
       return null;
     },
     on: (channel) => {
@@ -413,23 +446,115 @@ export function installWailsApiBridge() {
     },
 
     // LSP
-    startLanguageServer: async () => {
-      warnNotMigrated("startLanguageServer");
-      return { success: false, error: "LSP migration pending" };
+    // startLanguageServer: async () => {
+    //   warnNotMigrated("startLanguageServer");
+    //   return { success: false, error: "LSP migration pending" };
+    // },
+    // listAvailableLsp: async () => [],
+    // killLsp: async () => ({ success: true }),
+    // sendLspMessage: () => {},
+    // Language Server Protocol (Live — backed by Go LSPService)
+    startLanguageServer: async (language, rootUri) => {
+      try {
+        return await LSPService.StartLanguageServer(
+          language || "",
+          rootUri || "",
+        );
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
     },
-    listAvailableLsp: async () => [],
-    killLsp: async () => ({ success: true }),
-    sendLspMessage: () => {},
-    getCppCompilers: async () => [],
-    setCppCompiler: async () => ({ success: false }),
-    ensureCompilationDb: async () => ({ success: false }),
-    recheckToolchainStatus: async () => ({ installed: false }),
-    onLspDiagnostics: noopListener("onLspDiagnostics"),
-    removeLspDiagnostics: () => {},
-    onLspMessage: noopListener("onLspMessage"),
-    onLspStatusChange: noopListener("onLspStatusChange"),
-    onLspServerReset: noopListener("onLspServerReset"),
-    onShowMissingToolchainModal: noopListener("onShowMissingToolchainModal"),
+    listAvailableLsp: async () => {
+      try {
+        return (await LSPService.ListAvailableLSP()) || {};
+      } catch {
+        return {};
+      }
+    },
+    killLsp: async (language) => {
+      try {
+        return await LSPService.KillLanguageServer(language || "");
+      } catch {
+        return false;
+      }
+    },
+    sendLspMessage: (language, message) => {
+      const raw =
+        typeof message === "string" ? message : JSON.stringify(message);
+      LSPService.SendMessage(language || "", raw).catch((err) =>
+        console.error("[wails-bridge] sendLspMessage failed:", err),
+      );
+    },
+    onLspDiagnostics: (callback) =>
+      bindSingleEvent("lsp:diagnostics", callback),
+    removeLspDiagnostics: () => Events.Off("lsp:diagnostics"),
+    onLspMessage: (callback) => {
+      Events.Off("lsp-server-message");
+      return Events.On("lsp-server-message", (ev) => {
+        const data = Array.isArray(ev?.data) ? ev.data[0] : (ev?.data ?? ev);
+        if (data) callback(data.language, data.message);
+      });
+    },
+    onLspStatusChange: (callback) => {
+      Events.Off("lsp-status-change");
+      return Events.On("lsp-status-change", (ev) => {
+        const data = Array.isArray(ev?.data) ? ev.data[0] : (ev?.data ?? ev);
+        if (data) callback(data.language, data.status);
+      });
+    },
+    onLspServerReset: (callback) => {
+      return Events.On("lsp-server-reset", (ev) => {
+        const data = Array.isArray(ev?.data) ? ev.data[0] : (ev?.data ?? ev);
+        if (data) callback(data.language);
+      });
+    },
+    getCppCompilers: async () => {
+      try {
+        return await LSPService.GetCppCompilers();
+      } catch {
+        return {
+          compilers: [],
+          config: { manualOverride: "", selectedCompiler: null },
+        };
+      }
+    },
+    setCppCompiler: async (config) => {
+      try {
+        return await LSPService.SetCppCompiler(config || {});
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+    ensureCompilationDb: async (args) => {
+      try {
+        return await LSPService.EnsureCompilationDB(
+          args?.filepath || "",
+          args?.workspaceRoot || "",
+        );
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+    recheckToolchainStatus: async (language) => {
+      try {
+        return await LSPService.RecheckToolchainStatus(language || "cpp");
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+    onShowMissingToolchainModal: (callback) =>
+      bindSingleEvent("show-missing-toolchain-modal", callback),
+    // getCppCompilers: async () => [], //
+    // setCppCompiler: async () => ({ success: false }), //
+    // ensureCompilationDb: async () => ({ success: false }), //
+    // recheckToolchainStatus: async () => ({ installed: false }), //
+    // onLspDiagnostics: noopListener("onLspDiagnostics"),
+    // removeLspDiagnostics: () => {},
+    // onLspMessage: noopListener("onLspMessage"),
+    // onLspStatusChange: noopListener("onLspStatusChange"),
+    // onLspServerReset: noopListener("onLspServerReset"),
+    ////////////
+    // onShowMissingToolchainModal: noopListener("onShowMissingToolchainModal"),
     cancelToolchainDownload: async () => ({ success: true }),
     onToolchainDownloadProgress: noopListener("onToolchainDownloadProgress"),
     onToolchainDownloadError: noopListener("onToolchainDownloadError"),
@@ -464,88 +589,106 @@ export function installWailsApiBridge() {
     // onPostmanDebuggerStream: noopListener("onPostmanDebuggerStream"),
     // onModelResolved: noopListener("onModelResolved"),
 
-
     // AI Streaming & Dynamic Model Discovery (Live — backed by Go AIService)
-sendAIPrompt: async (prompt, config = {}) => {
-  try {
-    return await AIService.SendAIPrompt(prompt || '', config || {})
-  } catch (error) {
-    return { status: 'error', model: config?.model || 'auto', error: String(error) }
-  }
-},
-sendInlineAiPrompt: async (prompt, config = {}) => {
-  try {
-    return await AIService.SendInlineAIPrompt(prompt || '', config || {})
-  } catch (error) {
-    return { status: 'error', model: config?.model || 'auto', error: String(error) }
-  }
-},
-getAiCompletion: async (prompt, config = {}) => {
-  try {
-    return await AIService.GetAICompletion(prompt || '', config || {})
-  } catch (error) {
-    return { success: false, error: String(error) }
-  }
-},
-streamAiDebugger: async (prompt, config = {}) => {
-  try {
-    return await AIService.StreamAIDebugger(prompt || '', config || {})
-  } catch (error) {
-    return { success: false, error: String(error) }
-  }
-},
-onAIStream: (callback) => bindSingleEvent('ai-stream-chunk', callback),
-onModelResolved: (callback) => bindSingleEvent('ai-model-resolved', callback),
-onInlineAiStream: (callback) => bindSingleEvent('inline-ai-stream-chunk', callback),
-onAiDebuggerStream: (callback) => bindSingleEvent('ai-debugger-stream', callback),
-onPostmanDebuggerStream: (callback) => bindSingleEvent('postman-debugger-stream', callback),
+    sendAIPrompt: async (prompt, config = {}) => {
+      try {
+        return await AIService.SendAIPrompt(prompt || "", config || {});
+      } catch (error) {
+        return {
+          status: "error",
+          model: config?.model || "auto",
+          error: String(error),
+        };
+      }
+    },
+    sendInlineAiPrompt: async (prompt, config = {}) => {
+      try {
+        return await AIService.SendInlineAIPrompt(prompt || "", config || {});
+      } catch (error) {
+        return {
+          status: "error",
+          model: config?.model || "auto",
+          error: String(error),
+        };
+      }
+    },
+    getAiCompletion: async (prompt, config = {}) => {
+      try {
+        return await AIService.GetAICompletion(prompt || "", config || {});
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+    streamAiDebugger: async (prompt, config = {}) => {
+      try {
+        return await AIService.StreamAIDebugger(prompt || "", config || {});
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+    onAIStream: (callback) => bindSingleEvent("ai-stream-chunk", callback),
+    onModelResolved: (callback) =>
+      bindSingleEvent("ai-model-resolved", callback),
+    onInlineAiStream: (callback) =>
+      bindSingleEvent("inline-ai-stream-chunk", callback),
+    onAiDebuggerStream: (callback) =>
+      bindSingleEvent("ai-debugger-stream", callback),
+    onPostmanDebuggerStream: (callback) =>
+      bindSingleEvent("postman-debugger-stream", callback),
 
-// Live Model Discovery (New in Go — keeps model dropdown up to date)
-listProviderModels: async (provider, forceRefresh = false) => {
-  try {
-    return (await AIService.ListProviderModels(provider || '', !!forceRefresh)) || []
-  } catch {
-    return []
-  }
-},
-listAllModels: async (forceRefresh = false) => {
-  try {
-    return (await AIService.ListAllModels(!!forceRefresh)) || {}
-  } catch {
-    return {}
-  }
-},
+    // Live Model Discovery (New in Go — keeps model dropdown up to date)
+    listProviderModels: async (provider, forceRefresh = false) => {
+      try {
+        return (
+          (await AIService.ListProviderModels(
+            provider || "",
+            !!forceRefresh,
+          )) || []
+        );
+      } catch {
+        return [];
+      }
+    },
+    listAllModels: async (forceRefresh = false) => {
+      try {
+        return (await AIService.ListAllModels(!!forceRefresh)) || {};
+      } catch {
+        return {};
+      }
+    },
 
-// Chat Attachments & Export (Live — backed by Go AIService + Wails Dialogs)
-extractFileText: async (filePath) => {
-  try {
-    return await AIService.ExtractFileText(filePath || '')
-  } catch (error) {
-    return { error: String(error) }
-  }
-},
-readImageBase64: async (filePath) => {
-  try {
-    return await AIService.ReadImageBase64(filePath || '')
-  } catch (error) {
-    return { error: String(error) }
-  }
-},
-selectFilesForChat: async () => {
-  try {
-    return await AIService.SelectFilesForChat()
-  } catch {
-    return { canceled: true, files: [] }
-  }
-},
-exportChat: async (defaultFilename, content) => {
-  try {
-    return await AIService.ExportChat(defaultFilename || 'chat-export.md', content || '')
-  } catch (error) {
-    return { success: false, error: String(error) }
-  }
-},
-
+    // Chat Attachments & Export (Live — backed by Go AIService + Wails Dialogs)
+    extractFileText: async (filePath) => {
+      try {
+        return await AIService.ExtractFileText(filePath || "");
+      } catch (error) {
+        return { error: String(error) };
+      }
+    },
+    readImageBase64: async (filePath) => {
+      try {
+        return await AIService.ReadImageBase64(filePath || "");
+      } catch (error) {
+        return { error: String(error) };
+      }
+    },
+    selectFilesForChat: async () => {
+      try {
+        return await AIService.SelectFilesForChat();
+      } catch {
+        return { canceled: true, files: [] };
+      }
+    },
+    exportChat: async (defaultFilename, content) => {
+      try {
+        return await AIService.ExportChat(
+          defaultFilename || "chat-export.md",
+          content || "",
+        );
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
 
     // saveApiKey: async () => {
     //   warnNotMigrated("saveApiKey");

@@ -6,6 +6,7 @@ import * as AIService from "./aiservice.js";
 import * as FSService from "./fsservice.js";
 import * as GitService from "./gitservice.js";
 import * as KeyringService from "./keyringservice.js";
+import * as LSPService from "./lspservice.js";
 import * as PTYService from "./ptyservice.js";
 import * as SandboxService from "./sandboxservice.js";
 import * as WatcherService from "./watcherservice.js";
@@ -15,6 +16,7 @@ export {
     FSService,
     GitService,
     KeyringService,
+    LSPService,
     PTYService,
     SandboxService,
     WatcherService,
@@ -23,5 +25,6 @@ export {
 
 export {
     ExportChatResult,
-    SelectFilesResult
+    SelectFilesResult,
+    SetCompilerResult
 } from "./models.js";
