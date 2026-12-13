@@ -6,7 +6,9 @@ import (
 	"log"
 
 	"compile-sidecar/internal/fs"
+	"compile-sidecar/internal/keyring"
 	"compile-sidecar/internal/wailsapp"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -27,12 +29,22 @@ func main() {
 	var app *application.App
 	var mainWindow *application.WebviewWindow
 
+	keyringStore, err := keyring.NewStore()
+	if err != nil {
+		log.Fatalf("failed to initialize keyring store: %v", err)
+	}
+	keyringSvc := wailsapp.NewKeyringService(keyringStore)
+
 	fsSvc := wailsapp.NewFSService(fsHandler, func() *application.App { return app })
 	sandboxSvc := wailsapp.NewSandboxService(fsHandler)
+	aiSvc := wailsapp.NewAIService(keyringStore, func() *application.App { return app })
 	winSvc := wailsapp.NewWindowService(
 		func() *application.App { return app },
 		func() *application.WebviewWindow { return mainWindow },
 	)
+	watcherSvc := wailsapp.NewWatcherService(func() *application.App { return app })
+	gitSvc := wailsapp.NewGitService(fsHandler)
+	ptySvc := wailsapp.NewPTYService(fsHandler, func() *application.App { return app })
 
 	app = application.New(application.Options{
 		Name:        "comπle Editor",
@@ -41,6 +53,11 @@ func main() {
 			application.NewService(fsSvc),
 			application.NewService(sandboxSvc),
 			application.NewService(winSvc),
+			application.NewService(watcherSvc),
+			application.NewService(gitSvc),
+			application.NewService(ptySvc),
+			application.NewService(aiSvc),
+			application.NewService(keyringSvc),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(distFS),

@@ -1,74 +1,122 @@
 // [M4 ADDED] Adapter that maps Electron's window.api IPC surface onto Wails v3 Go services.
 // This lets App.jsx and all existing React components run natively in WebView2
 // without rewriting component-level IPC calls during Milestone 4.
-
+import { Events } from "@wailsio/runtime";
 import {
   FSService,
+  AIService,
+  GitService,
   SandboxService,
-  WindowService
-} from '../bindings/compile-sidecar/internal/wailsapp'
+  WatcherService,
+  KeyringService,
+  WindowService,
+  PTYService,
+} from "../bindings/compile-sidecar/internal/wailsapp";
 
-const CUSTOM_CONFIG_KEY = 'compile-wails-custom-config'
+const CUSTOM_CONFIG_KEY = "compile-wails-custom-config";
 
 // Tracks which unmigrated stub warnings have already been logged so DevTools stays readable.
-const warnedFeatures = new Set()
+const warnedFeatures = new Set();
 
 function warnNotMigrated(feature) {
   if (!warnedFeatures.has(feature)) {
-    warnedFeatures.add(feature)
-    console.warn(`[wails-bridge] "${feature}" is not migrated to Go yet (scheduled for Milestone 5).`)
+    warnedFeatures.add(feature);
+    console.warn(
+      `[wails-bridge] "${feature}" is not migrated to Go yet (scheduled for Milestone 5).`,
+    );
   }
 }
 
 // Joins a workspace root (e.g. "C:\proj") with a relative forward-slash TreeEntry path ("src/app.js")
 // using the root's native path separator so Windows paths stay consistent with Electron's path.join().
 function joinWorkspacePath(rootDir, relSlashPath) {
-  if (!rootDir) return relSlashPath
-  const sep = rootDir.includes('\\') ? '\\' : '/'
-  const cleanRoot = rootDir.replace(/[\\/]+$/, '')
-  const cleanRel = relSlashPath.replace(/^\/+/, '').replace(/\//g, sep)
-  return `${cleanRoot}${sep}${cleanRel}`
+  if (!rootDir) return relSlashPath;
+  const sep = rootDir.includes("\\") ? "\\" : "/";
+  const cleanRoot = rootDir.replace(/[\\/]+$/, "");
+  const cleanRel = relSlashPath.replace(/^\/+/, "").replace(/\//g, sep);
+  return `${cleanRoot}${sep}${cleanRel}`;
 }
 
 // Normalizes path comparison on Windows (case-insensitive + slash-insensitive).
 function samePath(a, b) {
-  if (!a || !b) return false
-  const norm = (p) => p.replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase()
-  return norm(a) === norm(b)
+  if (!a || !b) return false;
+  const norm = (p) =>
+    p
+      .replace(/[\\/]+$/, "")
+      .replace(/\//g, "\\")
+      .toLowerCase();
+  return norm(a) === norm(b);
 }
 
 // Ensures Go's os.Root is mounted if App.jsx restores a saved folder path from localStorage on startup.
 async function ensureWorkspaceMounted(dirPath) {
-  let root = await FSService.GetWorkspaceDir()
+  let root = await FSService.GetWorkspaceDir();
   if (!root && dirPath) {
-    root = await FSService.OpenWorkspace(dirPath)
+    root = await FSService.OpenWorkspace(dirPath);
   }
-  return root
+  return root;
 }
 
 // Helper for event listeners not yet wired to Wails Events (returns an unsubscribe no-op).
 function noopListener(feature) {
   return () => {
-    warnNotMigrated(feature)
-    return () => {}
-  }
+    warnNotMigrated(feature);
+    return () => {};
+  };
 }
 
 export function installWailsApiBridge() {
   // Do nothing if Electron's preload script already injected window.api.
-  if (typeof window === 'undefined' || window.api) return
+  if (typeof window === "undefined" || window.api) return;
 
   // Lightweight fallback in case any renderer component checks window.electron.process.platform.
   if (!window.electron) {
-    const isWin = navigator.userAgent.includes('Windows')
-    const isMac = navigator.userAgent.includes('Macintosh')
+    const isWin = navigator.userAgent.includes("Windows");
+    const isMac = navigator.userAgent.includes("Macintosh");
     window.electron = {
       process: {
-        platform: isWin ? 'win32' : isMac ? 'darwin' : 'linux'
-      }
-    }
+        platform: isWin ? "win32" : isMac ? "darwin" : "linux",
+      },
+    };
   }
+  const terminalDataListeners = new Map();
+  const terminalExitListeners = new Map();
+  const pendingTerminalOutput = new Map();
 
+  Events.Off("terminal:data");
+  Events.On("terminal:data", (ev) => {
+    const payload = Array.isArray(ev?.data) ? ev.data[0] : (ev?.data ?? ev);
+    if (!payload || payload.id == null) return;
+
+    const cb = terminalDataListeners.get(payload.id);
+    if (cb) {
+      cb(payload.data);
+    } else {
+      const buf = pendingTerminalOutput.get(payload.id) || [];
+      buf.push(payload.data);
+      pendingTerminalOutput.set(payload.id, buf);
+    }
+  });
+
+  Events.Off("terminal:exit");
+  Events.On("terminal:exit", (ev) => {
+    const payload = Array.isArray(ev?.data) ? ev.data[0] : (ev?.data ?? ev);
+    if (!payload || payload.id == null) return;
+
+    const cb = terminalExitListeners.get(payload.id);
+    if (cb) cb({ exitCode: payload.exitCode });
+
+    terminalDataListeners.delete(payload.id);
+    terminalExitListeners.delete(payload.id);
+    pendingTerminalOutput.delete(payload.id);
+  });
+  const bindSingleEvent = (eventName, callback) => {
+    Events.Off(eventName);
+    return Events.On(eventName, (ev) => {
+      const data = Array.isArray(ev?.data) ? ev.data[0] : (ev?.data ?? ev);
+      callback(data);
+    });
+  };
   const api = {
     // ============================================================
     // 1. WINDOW CONTROLS (Live — backed by Go WindowService)
@@ -82,199 +130,213 @@ export function installWailsApiBridge() {
 
     // Auto-updater & raw Electron IPC (not applicable / pending)
     checkForUpdates: async () => ({ updateAvailable: false }),
-    installUpdate: () => warnNotMigrated('installUpdate'),
-    onUpdateDownloaded: noopListener('onUpdateDownloaded'),
-    onUpdateAvailableMacos: noopListener('onUpdateAvailableMacos'),
+    installUpdate: () => warnNotMigrated("installUpdate"),
+    onUpdateDownloaded: noopListener("onUpdateDownloaded"),
+    onUpdateAvailableMacos: noopListener("onUpdateAvailableMacos"),
     newWindow: async () => {
-      warnNotMigrated('newWindow')
-      return { success: false, error: 'Multi-window not yet implemented in Wails' }
+      warnNotMigrated("newWindow");
+      return {
+        success: false,
+        error: "Multi-window not yet implemented in Wails",
+      };
     },
     send: (channel) => warnNotMigrated(`send:${channel}`),
     invoke: async (channel) => {
-      warnNotMigrated(`invoke:${channel}`)
-      return null
+      warnNotMigrated(`invoke:${channel}`);
+      return null;
     },
     on: (channel) => {
-      warnNotMigrated(`on:${channel}`)
-      return () => {}
+      warnNotMigrated(`on:${channel}`);
+      return () => {};
     },
 
     // ============================================================
     // 2. FILE OPERATIONS (Live — backed by Go os.Root FSService)
     // ============================================================
     getStartupWorkspace: async () => {
-      const dir = await FSService.GetWorkspaceDir()
-      return dir || null
+      const dir = await FSService.GetWorkspaceDir();
+      return dir || null;
     },
 
     selectFolder: async () => {
-      const selected = await FSService.SelectFolder()
+      const selected = await FSService.SelectFolder();
       // Match Electron's dialog contract: canceled returns null (not empty string).
-      return selected || null
+      return selected || null;
     },
 
     selectFile: async () => {
-      const selected = await FSService.SelectFile()
-      return selected || null
+      const selected = await FSService.SelectFile();
+      return selected || null;
     },
 
     // Converts Go's []TreeEntry{path, isDir} -> Electron's [{name, path, isDirectory}]
     // sorted folders-first, then files alphabetically.
     readDirectory: async (dirPath) => {
       try {
-        const root = await ensureWorkspaceMounted(dirPath)
-        const target = !dirPath || samePath(dirPath, root) ? '' : dirPath
-        const entries = (await FSService.ReadDir(target)) || []
+        const root = await ensureWorkspaceMounted(dirPath);
+        const target = !dirPath || samePath(dirPath, root) ? "" : dirPath;
+        const entries = (await FSService.ReadDir(target)) || [];
 
-        const folders = []
-        const files = []
+        const folders = [];
+        const files = [];
 
         for (const entry of entries) {
-          const name = entry.path.split('/').pop()
+          const name = entry.path.split("/").pop();
           const item = {
             name,
             path: joinWorkspacePath(root, entry.path),
-            isDirectory: Boolean(entry.isDir)
-          }
-          if (item.isDirectory) folders.push(item)
-          else files.push(item)
+            isDirectory: Boolean(entry.isDir),
+          };
+          if (item.isDirectory) folders.push(item);
+          else files.push(item);
         }
 
         return [
           ...folders.sort((a, b) => a.name.localeCompare(b.name)),
-          ...files.sort((a, b) => a.name.localeCompare(b.name))
-        ]
+          ...files.sort((a, b) => a.name.localeCompare(b.name)),
+        ];
       } catch (error) {
-        console.error('[wails-bridge] readDirectory failed:', error)
-        return []
+        console.error("[wails-bridge] readDirectory failed:", error);
+        return [];
       }
     },
 
     // Converts Go's recursive []TreeEntry -> Electron's flat string[] of file paths only.
     getProjectTree: async (dirPath) => {
       try {
-        const root = await ensureWorkspaceMounted(dirPath)
-        const entries = (await FSService.GetTree()) || []
+        const root = await ensureWorkspaceMounted(dirPath);
+        const entries = (await FSService.GetTree()) || [];
         return entries
           .filter((entry) => !entry.isDir)
-          .map((entry) => joinWorkspacePath(root, entry.path))
+          .map((entry) => joinWorkspacePath(root, entry.path));
       } catch (error) {
-        console.error('[wails-bridge] getProjectTree failed:', error)
-        return []
+        console.error("[wails-bridge] getProjectTree failed:", error);
+        return [];
       }
     },
 
     getFileContents: async (filePath) => {
       try {
-        const content = await FSService.ReadFile(filePath)
-        return { success: true, content }
+        const content = await FSService.ReadFile(filePath);
+        return { success: true, content };
       } catch (error) {
-        return { success: false, error: String(error) }
+        return { success: false, error: String(error) };
       }
     },
 
     saveFileContents: async (filePath, content) => {
       try {
-        await FSService.WriteFile(filePath, content)
-        return { success: true }
+        await FSService.WriteFile(filePath, content);
+        return { success: true };
       } catch (error) {
-        return { success: false, error: String(error) }
+        return { success: false, error: String(error) };
       }
     },
 
     createFile: async (filePath) => {
       try {
-        await FSService.CreateFile(filePath)
-        return { success: true }
+        await FSService.CreateFile(filePath);
+        return { success: true };
       } catch (error) {
-        return { success: false, error: String(error) }
+        return { success: false, error: String(error) };
       }
     },
 
     createFolder: async (folderPath) => {
       try {
-        await FSService.CreateFolder(folderPath)
-        return { success: true }
+        await FSService.CreateFolder(folderPath);
+        return { success: true };
       } catch (error) {
-        return { success: false, error: String(error) }
+        return { success: false, error: String(error) };
       }
     },
 
     // workspaceRoot arg is ignored here because Go's os.Root enforces the jail at the OS level.
     renameItem: async (oldPath, newPath) => {
       try {
-        await FSService.RenameItem(oldPath, newPath)
-        return { success: true, oldPath, newPath }
+        await FSService.RenameItem(oldPath, newPath);
+        return { success: true, oldPath, newPath };
       } catch (error) {
-        return { success: false, error: String(error) }
+        return { success: false, error: String(error) };
       }
     },
 
     deleteItem: async (itemPath) => {
       try {
-        await FSService.DeleteItem(itemPath)
-        return { success: true }
+        await FSService.DeleteItem(itemPath);
+        return { success: true };
       } catch (error) {
-        return { success: false, error: String(error) }
+        return { success: false, error: String(error) };
       }
     },
 
     deleteItemPermanent: async (itemPath) => {
       try {
-        await FSService.DeleteItem(itemPath)
-        return { success: true }
+        await FSService.DeleteItem(itemPath);
+        return { success: true };
       } catch (error) {
-        return { success: false, error: String(error) }
+        return { success: false, error: String(error) };
       }
     },
 
     // Browser Clipboard API works natively inside WebView2
     writeClipboardText: async (text) => {
       try {
-        await navigator.clipboard.writeText(text)
-        return { success: true }
+        await navigator.clipboard.writeText(text);
+        return { success: true };
       } catch (error) {
-        return { success: false, error: String(error) }
+        return { success: false, error: String(error) };
       }
     },
 
     readClipboardText: async () => {
       try {
-        return await navigator.clipboard.readText()
+        return await navigator.clipboard.readText();
       } catch {
-        return ''
+        return "";
       }
     },
 
     // Remaining FS helpers (to be wired in Milestone 5)
     showSaveDialog: async () => {
-      warnNotMigrated('showSaveDialog')
-      return null
+      warnNotMigrated("showSaveDialog");
+      return null;
     },
     openRecent: async () => {
-      warnNotMigrated('openRecent')
-      return []
+      warnNotMigrated("openRecent");
+      return [];
     },
     revealInExplorer: async () => {
-      warnNotMigrated('revealInExplorer')
-      return { success: false }
+      warnNotMigrated("revealInExplorer");
+      return { success: false };
     },
     pasteFromOsClipboard: async () => {
-      warnNotMigrated('pasteFromOsClipboard')
-      return { success: false }
+      warnNotMigrated("pasteFromOsClipboard");
+      return { success: false };
     },
     copyItem: async () => {
-      warnNotMigrated('copyItem')
-      return { success: false }
+      warnNotMigrated("copyItem");
+      return { success: false };
     },
-    watchProject: async () => {
-      warnNotMigrated('watchProject')
-      return { success: true }
+    watchProject: async (rootPath) => {
+      try {
+        await WatcherService.WatchProject(rootPath || "");
+        return { success: true };
+      } catch (error) {
+        console.error("[wails-bridge] watchProject failed:", error);
+        return { success: false, error: String(error) };
+      }
     },
-    onFsChanged: noopListener('onFsChanged'),
+    onFsChanged: (callback) => {
+      Events.Off("fs-changed");
+      return Events.On("fs-changed", (ev) => {
+        const data = Array.isArray(ev?.data) ? ev.data[0] : (ev?.data ?? ev);
+        callback(data);
+      });
+    },
     getWasmContent: async () => {
-      warnNotMigrated('getWasmContent')
-      return { success: false, error: 'Binary WASM reader not migrated yet' }
+      warnNotMigrated("getWasmContent");
+      return { success: false, error: "Binary WASM reader not migrated yet" };
     },
 
     // ============================================================
@@ -288,20 +350,36 @@ export function installWailsApiBridge() {
     // ============================================================
     // 4. CUSTOM CONFIG PERSISTENCE (LocalStorage fallback for now)
     // ============================================================
+    // getCustomConfig: async () => {
+    //   try {
+    //     const raw = localStorage.getItem(CUSTOM_CONFIG_KEY);
+    //     return raw ? JSON.parse(raw) : {};
+    //   } catch {
+    //     return {};
+    //   }
+    // },
+    // saveCustomConfig: async (config) => {
+    //   try {
+    //     localStorage.setItem(CUSTOM_CONFIG_KEY, JSON.stringify(config || {}));
+    //     return { success: true };
+    //   } catch (error) {
+    //     return { success: false, error: String(error) };
+    //   }
+    // },
+
+    // Custom Config Persistence (Live — backed by Go KeyringService)
     getCustomConfig: async () => {
       try {
-        const raw = localStorage.getItem(CUSTOM_CONFIG_KEY)
-        return raw ? JSON.parse(raw) : {}
+        return await KeyringService.GetCustomConfig();
       } catch {
-        return {}
+        return null;
       }
     },
     saveCustomConfig: async (config) => {
       try {
-        localStorage.setItem(CUSTOM_CONFIG_KEY, JSON.stringify(config || {}))
-        return { success: true }
-      } catch (error) {
-        return { success: false, error: String(error) }
+        return await KeyringService.SaveCustomConfig(config || {});
+      } catch {
+        return false;
       }
     },
 
@@ -310,16 +388,34 @@ export function installWailsApiBridge() {
     // ============================================================
 
     // Git
-    gitStatus: async () => ({ isRepo: false, files: [] }),
-    gitAction: async () => {
-      warnNotMigrated('gitAction')
-      return { success: false, error: 'Git service migration pending' }
+    gitStatus: async (cwd) => {
+      try {
+        const res = await GitService.Status(cwd || "");
+        if (res?.error) return { error: res.error };
+        return { status: res?.status || "" };
+      } catch (error) {
+        return { error: String(error) };
+      }
+    },
+    gitAction: async (cwd, action, ...args) => {
+      try {
+        const stringArgs = args.map((a) => String(a ?? ""));
+        const res = await GitService.Action(cwd || "", action, stringArgs);
+        if (res?.error) return { error: res.error };
+        return {
+          success: true,
+          stdout: res?.stdout || "",
+          stderr: res?.stderr || "",
+        };
+      } catch (error) {
+        return { error: String(error) };
+      }
     },
 
     // LSP
     startLanguageServer: async () => {
-      warnNotMigrated('startLanguageServer')
-      return { success: false, error: 'LSP migration pending' }
+      warnNotMigrated("startLanguageServer");
+      return { success: false, error: "LSP migration pending" };
     },
     listAvailableLsp: async () => [],
     killLsp: async () => ({ success: true }),
@@ -328,70 +424,279 @@ export function installWailsApiBridge() {
     setCppCompiler: async () => ({ success: false }),
     ensureCompilationDb: async () => ({ success: false }),
     recheckToolchainStatus: async () => ({ installed: false }),
-    onLspDiagnostics: noopListener('onLspDiagnostics'),
+    onLspDiagnostics: noopListener("onLspDiagnostics"),
     removeLspDiagnostics: () => {},
-    onLspMessage: noopListener('onLspMessage'),
-    onLspStatusChange: noopListener('onLspStatusChange'),
-    onLspServerReset: noopListener('onLspServerReset'),
-    onShowMissingToolchainModal: noopListener('onShowMissingToolchainModal'),
+    onLspMessage: noopListener("onLspMessage"),
+    onLspStatusChange: noopListener("onLspStatusChange"),
+    onLspServerReset: noopListener("onLspServerReset"),
+    onShowMissingToolchainModal: noopListener("onShowMissingToolchainModal"),
     cancelToolchainDownload: async () => ({ success: true }),
-    onToolchainDownloadProgress: noopListener('onToolchainDownloadProgress'),
-    onToolchainDownloadError: noopListener('onToolchainDownloadError'),
+    onToolchainDownloadProgress: noopListener("onToolchainDownloadProgress"),
+    onToolchainDownloadError: noopListener("onToolchainDownloadError"),
 
     // AI & Credentials (never store raw keys in localStorage; wait for Go OS keyring in M5)
-    sendAIPrompt: async () => {
-      warnNotMigrated('sendAIPrompt')
-      return { success: false, error: 'AI service migration pending' }
-    },
-    extractFileText: async () => ({ success: false, error: 'Not migrated yet' }),
-    exportChat: async () => ({ success: false, canceled: true }),
-    selectFilesForChat: async () => [],
-    readImageBase64: async () => ({ success: false, error: 'Not migrated yet' }),
-    onAIStream: noopListener('onAIStream'),
-    sendInlineAiPrompt: async () => ({ success: false, error: 'AI service migration pending' }),
-    onInlineAiStreamChunk: noopListener('onInlineAiStreamChunk'),
-    getAiCompletion: async () => ({ success: false, completion: '' }),
-    streamAiDebugger: async () => ({ success: false, error: 'AI service migration pending' }),
-    onAiDebuggerStream: noopListener('onAiDebuggerStream'),
-    onPostmanDebuggerStream: noopListener('onPostmanDebuggerStream'),
-    onModelResolved: noopListener('onModelResolved'),
-    saveApiKey: async () => {
-      warnNotMigrated('saveApiKey')
-      return { success: false, error: 'Secure keyring migration pending' }
-    },
-    getAllKeys: async () => ({}),
-    deleteApiKey: async () => ({ success: false }),
+    // sendAIPrompt: async () => {
+    //   warnNotMigrated("sendAIPrompt");
+    //   return { success: false, error: "AI service migration pending" };
+    // },
+    // extractFileText: async () => ({
+    //   success: false,
+    //   error: "Not migrated yet",
+    // }),
+    // exportChat: async () => ({ success: false, canceled: true }),
+    // selectFilesForChat: async () => [],
+    // readImageBase64: async () => ({
+    //   success: false,
+    //   error: "Not migrated yet",
+    // }),
+    // onAIStream: noopListener("onAIStream"),
+    // sendInlineAiPrompt: async () => ({
+    //   success: false,
+    //   error: "AI service migration pending",
+    // }),
+    // onInlineAiStreamChunk: noopListener("onInlineAiStreamChunk"),
+    // getAiCompletion: async () => ({ success: false, completion: "" }),
+    // streamAiDebugger: async () => ({
+    //   success: false,
+    //   error: "AI service migration pending",
+    // }),
+    // onAiDebuggerStream: noopListener("onAiDebuggerStream"),
+    // onPostmanDebuggerStream: noopListener("onPostmanDebuggerStream"),
+    // onModelResolved: noopListener("onModelResolved"),
 
-    // Terminal (PTY)
-    createTerminal: async () => {
-      warnNotMigrated('createTerminal')
-      return { success: false, error: 'Go PTY terminal migration pending' }
-    },
-    resizeTerminal: async () => ({ success: false }),
-    sendTerminalData: async () => ({ success: false }),
-    killTerminal: async () => ({ success: true }),
-    onTerminalData: noopListener('onTerminalData'),
-    onTerminalExit: noopListener('onTerminalExit'),
 
+    // AI Streaming & Dynamic Model Discovery (Live — backed by Go AIService)
+sendAIPrompt: async (prompt, config = {}) => {
+  try {
+    return await AIService.SendAIPrompt(prompt || '', config || {})
+  } catch (error) {
+    return { status: 'error', model: config?.model || 'auto', error: String(error) }
+  }
+},
+sendInlineAiPrompt: async (prompt, config = {}) => {
+  try {
+    return await AIService.SendInlineAIPrompt(prompt || '', config || {})
+  } catch (error) {
+    return { status: 'error', model: config?.model || 'auto', error: String(error) }
+  }
+},
+getAiCompletion: async (prompt, config = {}) => {
+  try {
+    return await AIService.GetAICompletion(prompt || '', config || {})
+  } catch (error) {
+    return { success: false, error: String(error) }
+  }
+},
+streamAiDebugger: async (prompt, config = {}) => {
+  try {
+    return await AIService.StreamAIDebugger(prompt || '', config || {})
+  } catch (error) {
+    return { success: false, error: String(error) }
+  }
+},
+onAIStream: (callback) => bindSingleEvent('ai-stream-chunk', callback),
+onModelResolved: (callback) => bindSingleEvent('ai-model-resolved', callback),
+onInlineAiStream: (callback) => bindSingleEvent('inline-ai-stream-chunk', callback),
+onAiDebuggerStream: (callback) => bindSingleEvent('ai-debugger-stream', callback),
+onPostmanDebuggerStream: (callback) => bindSingleEvent('postman-debugger-stream', callback),
+
+// Live Model Discovery (New in Go — keeps model dropdown up to date)
+listProviderModels: async (provider, forceRefresh = false) => {
+  try {
+    return (await AIService.ListProviderModels(provider || '', !!forceRefresh)) || []
+  } catch {
+    return []
+  }
+},
+listAllModels: async (forceRefresh = false) => {
+  try {
+    return (await AIService.ListAllModels(!!forceRefresh)) || {}
+  } catch {
+    return {}
+  }
+},
+
+// Chat Attachments & Export (Live — backed by Go AIService + Wails Dialogs)
+extractFileText: async (filePath) => {
+  try {
+    return await AIService.ExtractFileText(filePath || '')
+  } catch (error) {
+    return { error: String(error) }
+  }
+},
+readImageBase64: async (filePath) => {
+  try {
+    return await AIService.ReadImageBase64(filePath || '')
+  } catch (error) {
+    return { error: String(error) }
+  }
+},
+selectFilesForChat: async () => {
+  try {
+    return await AIService.SelectFilesForChat()
+  } catch {
+    return { canceled: true, files: [] }
+  }
+},
+exportChat: async (defaultFilename, content) => {
+  try {
+    return await AIService.ExportChat(defaultFilename || 'chat-export.md', content || '')
+  } catch (error) {
+    return { success: false, error: String(error) }
+  }
+},
+
+
+    // saveApiKey: async () => {
+    //   warnNotMigrated("saveApiKey");
+    //   return { success: false, error: "Secure keyring migration pending" };
+    // },
+    // getAllKeys: async () => ({}),
+    // deleteApiKey: async () => ({ success: false }),
+
+    // Secure API Key Storage (Live — Windows Credential Manager + AES-256-GCM)
+    saveApiKey: async (provider, key) => {
+      try {
+        return await KeyringService.SaveAPIKey(provider || "", key || "");
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+    getAllKeys: async () => {
+      try {
+        return (await KeyringService.GetAllKeys()) || {};
+      } catch {
+        return {};
+      }
+    },
+    deleteApiKey: async (provider) => {
+      try {
+        return await KeyringService.DeleteAPIKey(provider || "");
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+
+    // // Terminal (PTY)
+    // createTerminal: async () => {
+    //   warnNotMigrated("createTerminal");
+    //   return { success: false, error: "Go PTY terminal migration pending" };
+    // },
+    // resizeTerminal: async () => ({ success: false }),
+    // sendTerminalData: async () => ({ success: false }),
+    // killTerminal: async () => ({ success: true }),
+    // onTerminalData: noopListener("onTerminalData"),
+    // onTerminalExit: noopListener("onTerminalExit"),
+    // Terminal (Live — backed by Go ConPTY PTYService)
+    createTerminal: async (options = {}) => {
+      try {
+        return await PTYService.Create({
+          shell: options?.shell || "",
+          cols: options?.cols || 80,
+          rows: options?.rows || 24,
+          cwd: options?.cwd || "",
+        });
+      } catch (error) {
+        console.error("[wails-bridge] createTerminal failed:", error);
+        return null;
+      }
+    },
+    resizeTerminal: async (id, cols, rows) => {
+      try {
+        await PTYService.Resize(id, cols, rows);
+      } catch (error) {
+        console.error("[wails-bridge] resizeTerminal failed:", error);
+      }
+    },
+    sendTerminalData: async (id, data) => {
+      try {
+        await PTYService.Write(id, data);
+      } catch (error) {
+        console.error("[wails-bridge] sendTerminalData failed:", error);
+      }
+    },
+    killTerminal: async (id) => {
+      terminalDataListeners.delete(id);
+      terminalExitListeners.delete(id);
+      pendingTerminalOutput.delete(id);
+      try {
+        await PTYService.Kill(id);
+      } catch (error) {
+        console.error("[wails-bridge] killTerminal failed:", error);
+      }
+    },
+    onTerminalData: (id, callback) => {
+      terminalDataListeners.set(id, callback);
+      // Flush any startup banner/prompt emitted before React attached this listener.
+      const buffered = pendingTerminalOutput.get(id);
+      if (buffered && buffered.length > 0) {
+        pendingTerminalOutput.delete(id);
+        for (const chunk of buffered) {
+          callback(chunk);
+        }
+      }
+      return () => terminalDataListeners.delete(id);
+    },
+    onTerminalExit: (id, callback) => {
+      terminalExitListeners.set(id, callback);
+      return () => terminalExitListeners.delete(id);
+    },
     // Extension Commands & Auth
     runCommand: async () => {
-      warnNotMigrated('runCommand')
-      return { success: false, error: 'Use SandboxService or wait for M5 terminal' }
+      warnNotMigrated("runCommand");
+      return {
+        success: false,
+        error: "Use SandboxService or wait for M5 terminal",
+      };
     },
-    startLiveServer: async () => ({ success: false, error: 'Live server migration pending' }),
+    startLiveServer: async () => ({
+      success: false,
+      error: "Live server migration pending",
+    }),
     stopLiveServer: async () => ({ success: true }),
-    postmanRequest: async () => ({ success: false, error: 'HTTP proxy migration pending' }),
+    postmanRequest: async () => ({
+      success: false,
+      error: "HTTP proxy migration pending",
+    }),
     // saveAuthToken: async () => ({ success: false }),
     // getAuthToken: async () => null,
     // deleteAuthToken: async () => ({ success: false }),
-    saveAuthToken: async () => ({ success: false }),
-    getAuthToken: async () => ({ success: true, value: null }),
-    deleteAuthToken: async () => ({ success: true }),
-    onAuthCallback: noopListener('onAuthCallback'),
+    // saveAuthToken: async () => ({ success: false }),
+    // getAuthToken: async () => ({ success: true, value: null }),
+    // deleteAuthToken: async () => ({ success: true }),
+
+    // Secure Auth Token Storage (Live — Windows Credential Manager + AES-256-GCM)
+    saveAuthToken: async (key, value) => {
+      try {
+        return await KeyringService.SaveAuthToken(key || "", value || "");
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+    getAuthToken: async (key) => {
+      try {
+        const res = await KeyringService.GetAuthToken(key || "");
+        return res || { success: true, value: null };
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+    deleteAuthToken: async (key) => {
+      try {
+        return await KeyringService.DeleteAuthToken(key || "");
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+
+    onAuthCallback: noopListener("onAuthCallback"),
 
     // DSA Explainer & DAP Debugger
-    runInstrumentedCode: async () => ({ success: false, error: 'DSA explainer migration pending' }),
-    dapStart: async () => ({ success: false, error: 'DAP migration pending' }),
+    runInstrumentedCode: async () => ({
+      success: false,
+      error: "DSA explainer migration pending",
+    }),
+    dapStart: async () => ({ success: false, error: "DAP migration pending" }),
     dapStop: async () => ({ success: true }),
     dapStep: async () => ({ success: false }),
     dapStepIn: async () => ({ success: false }),
@@ -399,16 +704,16 @@ export function installWailsApiBridge() {
     dapContinue: async () => ({ success: false }),
     dapEvaluate: async () => ({ success: false }),
     dapGetVariables: async () => [],
-    onDapPaused: noopListener('onDapPaused'),
-    onDapOutput: noopListener('onDapOutput'),
-    onDapExit: noopListener('onDapExit'),
-    onDapError: noopListener('onDapError')
-  }
+    onDapPaused: noopListener("onDapPaused"),
+    onDapOutput: noopListener("onDapOutput"),
+    onDapExit: noopListener("onDapExit"),
+    onDapError: noopListener("onDapError"),
+  };
 
-  window.api = api
+  window.api = api;
 }
-
+console.log("HMR lice");
 
 // Auto-install during ES module evaluation so window.api exists before App.jsx imports Supabase.
-installWailsApiBridge()
+installWailsApiBridge();
 // since this is called in another file so calling this pre hand will already trigger this and there will exist no sync error
