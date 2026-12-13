@@ -22,7 +22,8 @@
     "dist": "electron-vite build && electron-builder --publish always",
     "wails:dev:frontend": "vite --config vite.wails.config.mjs",
     "wails:build:frontend": "vite build --config vite.wails.config.mjs",
-    "wails:build:win": "npm run wails:build:frontend && go build -ldflags=\"-s -w -H windowsgui\" -o build/bin/compile.exe ."
+    "wails:build:win": "npm run wails:build:frontend && wails3 generate syso -arch amd64 -icon build/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out wails_windows_amd64.syso && go build -ldflags=\"-s -w -H windowsgui\" -o build/bin/compile.exe .",
+    "wails:dist:win": "npm run wails:build:win && makensis /INPUTCHARSET UTF8 build/windows/installer.nsi"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",

@@ -8,6 +8,7 @@ import (
 
 	"compile-sidecar/internal/fs"
 	"compile-sidecar/internal/keyring"
+	"compile-sidecar/internal/dist"
 	"compile-sidecar/internal/wailsapp"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -15,8 +16,8 @@ import (
 
 //go:embed all:dist-wails
 var assets embed.FS
-
 func main() {
+	dist.RegisterProtocolHandler()
 	distFS, err := iofs.Sub(assets, "dist-wails")
 	if err != nil {
 		log.Fatalf("failed to open embedded dist-wails assets: %v", err)
