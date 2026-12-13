@@ -48,6 +48,7 @@ func main() {
 	watcherSvc := wailsapp.NewWatcherService(func() *application.App { return app })
 	gitSvc := wailsapp.NewGitService(fsHandler)
 	ptySvc := wailsapp.NewPTYService(fsHandler, func() *application.App { return app })
+	dapSvc := wailsapp.NewDAPService(keyringStore.ConfigDir(), func() *application.App { return app })
 
 	app = application.New(application.Options{
 		Name:        "comπle Editor",
@@ -59,6 +60,7 @@ func main() {
 			application.NewService(watcherSvc),
 			application.NewService(gitSvc),
 			application.NewService(ptySvc),
+			application.NewService(dapSvc),
 			application.NewService(aiSvc),
 			application.NewService(lspSvc),
 			application.NewService(toolsSvc),

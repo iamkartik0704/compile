@@ -4,6 +4,7 @@
 import { Events } from "@wailsio/runtime";
 import {
   FSService,
+  DAPService,
   AIService,
   GitService,
   SandboxService,
@@ -909,18 +910,88 @@ export function installWailsApiBridge() {
     //   success: false,
     //   error: "DSA explainer migration pending",
     // }),
-    dapStart: async () => ({ success: false, error: "DAP migration pending" }),
-    dapStop: async () => ({ success: true }),
-    dapStep: async () => ({ success: false }),
-    dapStepIn: async () => ({ success: false }),
-    dapStepOut: async () => ({ success: false }),
-    dapContinue: async () => ({ success: false }),
-    dapEvaluate: async () => ({ success: false }),
-    dapGetVariables: async () => [],
-    onDapPaused: noopListener("onDapPaused"),
-    onDapOutput: noopListener("onDapOutput"),
-    onDapExit: noopListener("onDapExit"),
-    onDapError: noopListener("onDapError"),
+    // Debug Adapter Protocol (Live — backed by Go DAPService)
+    dapStart: async (filePath, language, breakpoints = []) => {
+      try {
+        const normalizedBps = Array.isArray(breakpoints)
+          ? breakpoints
+              .map((b) => Number(b))
+              .filter((n) => Number.isInteger(n) && n > 0)
+          : [];
+        return await DAPService.Start(
+          filePath || "",
+          language || "",
+          normalizedBps,
+        );
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+    dapStop: async () => {
+      try {
+        return await DAPService.Stop();
+      } catch {
+        return true;
+      }
+    },
+    dapStep: async () => {
+      try {
+        return await DAPService.Step();
+      } catch {
+        return false;
+      }
+    },
+    dapStepIn: async () => {
+      try {
+        return await DAPService.StepIn();
+      } catch {
+        return false;
+      }
+    },
+    dapStepOut: async () => {
+      try {
+        return await DAPService.StepOut();
+      } catch {
+        return false;
+      }
+    },
+    dapContinue: async () => {
+      try {
+        return await DAPService.Continue();
+      } catch {
+        return false;
+      }
+    },
+    dapEvaluate: async (expression) => {
+      try {
+        return await DAPService.Evaluate(expression || "");
+      } catch {
+        return "error";
+      }
+    },
+    dapGetVariables: async () => {
+      try {
+        return (await DAPService.GetVariables()) || [];
+      } catch {
+        return [];
+      }
+    },
+    onDapPaused: (callback) =>
+      Events.On("dap-paused", (ev) => {
+        const data = Array.isArray(ev?.data) ? ev.data[0] : (ev?.data ?? ev);
+        callback(data);
+      }),
+    onDapOutput: (callback) =>
+      Events.On("dap-output", (ev) => {
+        const data = Array.isArray(ev?.data) ? ev.data[0] : (ev?.data ?? ev);
+        callback(data);
+      }),
+    onDapError: (callback) =>
+      Events.On("dap-error", (ev) => {
+        const data = Array.isArray(ev?.data) ? ev.data[0] : (ev?.data ?? ev);
+        callback(data);
+      }),
+    onDapExit: (callback) => Events.On("dap-exit", () => callback()),
   };
 
   window.api = api;
