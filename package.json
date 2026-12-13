@@ -19,7 +19,10 @@
     "dist:win": "electron-vite build && electron-builder --win --publish always",
     "dist:mac:arm64": "electron-vite build && electron-builder --mac --arm64 --publish always",
     "dist:linux": "electron-vite build && electron-builder --linux --publish always",
-    "dist": "electron-vite build && electron-builder --publish always"
+    "dist": "electron-vite build && electron-builder --publish always",
+    "wails:dev:frontend": "vite --config vite.wails.config.mjs",
+    "wails:build:frontend": "vite build --config vite.wails.config.mjs",
+    "wails:build:win": "npm run wails:build:frontend && go build -ldflags=\"-s -w -H windowsgui\" -o build/bin/compile.exe ."
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",

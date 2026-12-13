@@ -51,7 +51,8 @@ func main() {
 	dapSvc := wailsapp.NewDAPService(keyringStore.ConfigDir(), func() *application.App { return app })
 
 	app = application.New(application.Options{
-		Name:        "comπle Editor",
+		// Name:        "comπle Editor",
+		Name:  "com\u03c0le Editor",
 		Description: "A hardened AI-powered code editor",
 		Services: []application.Service{
 			application.NewService(fsSvc),
@@ -72,7 +73,8 @@ func main() {
 	})
 
 	mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "comπle Editor",
+		// Title:            "comπle Editor",
+		Title: "com\u03c0le Editor",
 		Width:            1400,
 		Height:           900,
 		MinWidth:         900,
