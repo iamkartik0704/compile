@@ -9,6 +9,7 @@ import * as KeyringService from "./keyringservice.js";
 import * as LSPService from "./lspservice.js";
 import * as PTYService from "./ptyservice.js";
 import * as SandboxService from "./sandboxservice.js";
+import * as ToolsService from "./toolsservice.js";
 import * as WatcherService from "./watcherservice.js";
 import * as WindowService from "./windowservice.js";
 export {
@@ -19,6 +20,7 @@ export {
     LSPService,
     PTYService,
     SandboxService,
+    ToolsService,
     WatcherService,
     WindowService
 };
@@ -26,5 +28,6 @@ export {
 export {
     ExportChatResult,
     SelectFilesResult,
-    SetCompilerResult
+    SetCompilerResult,
+    WasmContentResult
 } from "./models.js";

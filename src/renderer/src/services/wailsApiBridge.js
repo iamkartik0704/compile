@@ -8,6 +8,7 @@ import {
   GitService,
   SandboxService,
   WatcherService,
+  ToolsService,
   LSPService,
   KeyringService,
   WindowService,
@@ -367,9 +368,24 @@ export function installWailsApiBridge() {
         callback(data);
       });
     },
-    getWasmContent: async () => {
-      warnNotMigrated("getWasmContent");
-      return { success: false, error: "Binary WASM reader not migrated yet" };
+    getWasmContent: async (filePath) => {
+      try {
+        const res = await ToolsService.GetWasmContent(filePath || "");
+        if (!res?.success) {
+          return {
+            success: false,
+            error: res?.error || "Failed to read WASM file",
+          };
+        }
+        const binary = atob(res.contentBase64 || "");
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return { success: true, content: bytes };
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
     },
 
     // ============================================================
@@ -792,15 +808,69 @@ export function installWailsApiBridge() {
         error: "Use SandboxService or wait for M5 terminal",
       };
     },
-    startLiveServer: async () => ({
-      success: false,
-      error: "Live server migration pending",
-    }),
-    stopLiveServer: async () => ({ success: true }),
-    postmanRequest: async () => ({
-      success: false,
-      error: "HTTP proxy migration pending",
-    }),
+    // startLiveServer: async () => ({
+    //   success: false,
+    //   error: "Live server migration pending",
+    // }),
+    // stopLiveServer: async () => ({ success: true }),
+    // postmanRequest: async () => ({
+    //   success: false,
+    //   error: "HTTP proxy migration pending",
+    // }),
+    // Live Server & HTTP/Postman Proxy (Live — backed by Go ToolsService)
+    startLiveServer: async (rootPath, openPath = "") => {
+      try {
+        return await ToolsService.StartLiveServer(
+          rootPath || "",
+          openPath || "",
+        );
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+    stopLiveServer: async () => {
+      try {
+        return await ToolsService.StopLiveServer();
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+    postmanRequest: async (url, options = {}) => {
+      try {
+        const headers = {};
+        if (options?.headers && typeof options.headers === "object") {
+          for (const [k, v] of Object.entries(options.headers)) {
+            if (v !== undefined && v !== null) headers[k] = String(v);
+          }
+        }
+        let body = "";
+        if (options?.body !== undefined && options?.body !== null) {
+          body =
+            typeof options.body === "string"
+              ? options.body
+              : JSON.stringify(options.body);
+        }
+        return await ToolsService.PostmanRequest(url || "", {
+          method: options?.method || "GET",
+          headers,
+          body,
+        });
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+
+    // DSA Explainer Runner (Live — backed by Go ToolsService)
+    runInstrumentedCode: async (payload = {}) => {
+      try {
+        return await ToolsService.RunInstrumentedCode({
+          language: payload?.language || "",
+          code: payload?.code || "",
+        });
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
     // saveAuthToken: async () => ({ success: false }),
     // getAuthToken: async () => null,
     // deleteAuthToken: async () => ({ success: false }),
@@ -835,10 +905,10 @@ export function installWailsApiBridge() {
     onAuthCallback: noopListener("onAuthCallback"),
 
     // DSA Explainer & DAP Debugger
-    runInstrumentedCode: async () => ({
-      success: false,
-      error: "DSA explainer migration pending",
-    }),
+    // runInstrumentedCode: async () => ({
+    //   success: false,
+    //   error: "DSA explainer migration pending",
+    // }),
     dapStart: async () => ({ success: false, error: "DAP migration pending" }),
     dapStop: async () => ({ success: true }),
     dapStep: async () => ({ success: false }),
