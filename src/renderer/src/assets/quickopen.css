@@ -10,6 +10,7 @@
   padding-top: min(12vh, 110px);
   background: rgba(0, 0, 0, 0.32);
   -webkit-app-region: no-drag;
+  --wails-draggable: no-drag;
   animation: qo-fade 110ms ease-out;
 }
 

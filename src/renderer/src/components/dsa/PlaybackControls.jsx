@@ -40,7 +40,7 @@ export function PlaybackControls({
 
   return (
     <div style={{
-      display: 'flex', alignItems: 'center', gap: '8px', WebkitAppRegion: 'no-drag'
+      display: 'flex', alignItems: 'center', gap: '8px', WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag'
     }}>
       <div style={clusterStyle}>
         <IconBtn onClick={() => onSetStep(Math.max(0, currentStep - 1))} disabled={!canBack} title="Step Back">

@@ -59,3 +59,8 @@ test_*
 
 # Docker: local workspace mounted into the IDE container
 workspace/
+
+# Wails v3 build output & Vim backups
+dist-wails/
+*~
+*.un~

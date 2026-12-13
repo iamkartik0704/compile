@@ -575,7 +575,7 @@ export function DSAExplainer({ initialCode, initialLanguage, aiConfig, onClose }
             value={language}
             onChange={(e) => setLanguage(e.target.value)}
             disabled={isRunning}
-            style={{ ...inputStyle, WebkitAppRegion: 'no-drag' }}
+            style={{ ...inputStyle, WebkitAppRegion: 'no-drag','--wails-draggable': 'no-drag' }}
           >
             <option value="javascript">JavaScript</option>
             <option value="python">Python</option>
@@ -599,7 +599,7 @@ export function DSAExplainer({ initialCode, initialLanguage, aiConfig, onClose }
               display: 'flex', alignItems: 'center', gap: '6px',
               opacity: isRunning ? 0.7 : 1, transition: 'opacity 0.2s',
               pointerEvents: isRunning ? 'none' : 'auto',
-              WebkitAppRegion: 'no-drag'
+              WebkitAppRegion: 'no-drag','--wails-draggable': 'no-drag'
             }}
           >
             {isRunning ? (
@@ -637,7 +637,8 @@ export function DSAExplainer({ initialCode, initialLanguage, aiConfig, onClose }
               fontSize: '13px',
               fontWeight: '500',
               transition: 'background 0.2s',
-              WebkitAppRegion: 'no-drag'
+              WebkitAppRegion: 'no-drag',
+              '--wails-draggable': 'no-drag'
             }}
             onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
             onMouseLeave={e => e.currentTarget.style.background = 'var(--bg-elevated)'}

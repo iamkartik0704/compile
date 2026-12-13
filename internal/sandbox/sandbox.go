@@ -29,7 +29,15 @@ const (
 	maxConcurrentRuns    = 4
 )
 
-var errImageNotPulled = errors.New("runtime docker image not installed locally")
+// [M4 MODIFIED] exported sentinel errors so Wails services and HTTP handlers can inspect exact failure causes
+var (
+	ErrImageNotPulled      = errors.New("runtime docker image not installed locally")
+	ErrUnsupportedLanguage = errors.New("unsupported language")
+	ErrBrowserPreviewOnly  = errors.New("html and css must be rendered in the client preview iframe")
+	ErrInvalidEntryPath    = errors.New("invalid entry path")
+	ErrPayloadTooLarge     = errors.New("code payload exceeds 64 KB limit")
+	ErrDockerUnavailable   = errors.New("docker daemon is not running")
+)
 
 // [ADDED] interface so internal/sandbox does not tightly import internal/fs
 type WorkspaceExporter interface {
@@ -55,8 +63,8 @@ var runtimes = map[string]runtimeSpec{
 		workspaceCmd: `gcc -O2 -Wall "$1" -o /workspace/app && /workspace/app`, // [ADDED]
 		// this reads the entry filename from the positional shell args "$1"
 		// $0 = script name, $1-$n = positional arguments, $@ = all arguments, $# = total number of arguments
-		memoryMB:     512,
-		pidsLimit:    128,
+		memoryMB:  512,
+		pidsLimit: 128,
 	},
 	"cpp": {
 		image:        "gcc:14-bookworm",
@@ -249,12 +257,30 @@ func NewHandler(exporter WorkspaceExporter) (*Handler, error) {
 	}, nil
 }
 
+// [M4 MODIFIED] nil-safe close in case Docker client was never initialized
 func (h *Handler) Close() error {
+	if h.cli == nil {
+		return nil
+	}
 	return h.cli.Close()
 }
 
-// GET /sandbox/runtimes
-func (h *Handler) HandleRuntimes(w http.ResponseWriter, r *http.Request) {
+// >>> [M4 ADDED] Pure domain methods (used directly by Wails SandboxService AND reused by HTTP handlers below)
+
+// DockerAvailable performs a quick 2-second ping against the Docker daemon so the UI
+// can gracefully show an offline indicator instead of crashing the editor when Docker is stopped.
+func (h *Handler) DockerAvailable(ctx context.Context) bool {
+	if h.cli == nil {
+		return false
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	_, err := h.cli.Ping(pingCtx)
+	return err == nil
+}
+
+// Runtimes returns the sorted catalog of Docker languages plus browser-preview languages (html/css).
+func (h *Handler) Runtimes() []RuntimeInfo {
 	keys := make([]string, 0, len(runtimes))
 	for k := range runtimes {
 		keys = append(keys, k)
@@ -273,72 +299,54 @@ func (h *Handler) HandleRuntimes(w http.ResponseWriter, r *http.Request) {
 		RuntimeInfo{Language: "html", Mode: "browser-preview"},
 		RuntimeInfo{Language: "css", Mode: "browser-preview"},
 	)
-
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(list)
+	return list
 }
 
-// POST /sandbox/run (fast single-file execution via base64 startup decode)
-func (h *Handler) HandleRun(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxCodeBytes)
-
-	var req RunRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid or oversized request payload", http.StatusBadRequest)
-		return
+// Run executes a single scratch file via the fast Base64 startup-decode path.
+func (h *Handler) Run(ctx context.Context, req RunRequest) (RunResponse, error) {
+	if h.cli == nil {
+		return RunResponse{}, ErrDockerUnavailable
+	}
+	// Enforce the 64 KB cap directly in Go since Wails IPC does not pass through http.MaxBytesReader.
+	if len(req.Code) > maxCodeBytes || len(req.Stdin) > maxCodeBytes {
+		return RunResponse{}, ErrPayloadTooLarge
 	}
 
 	// [MODIFIED] extracted alias normalization + html/css guard into shared resolveLanguage helper
-	lang, spec, ok := resolveLanguage(w, req.Language)
-	if !ok {
-		return
+	_, spec, err := resolveLanguage(req.Language)
+	if err != nil {
+		return RunResponse{}, err
 	}
 
 	select {
 	case h.sem <- struct{}{}:
 		defer func() { <-h.sem }()
-	case <-r.Context().Done():
-		http.Error(w, "request canceled", http.StatusRequestTimeout)
-		return
+	case <-ctx.Done():
+		return RunResponse{}, ctx.Err()
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), execTimeout)
+	runCtx, cancel := context.WithTimeout(ctx, execTimeout)
 	defer cancel()
 
 	// [MODIFIED] renamed execute -> executeSingle to distinguish from executeWorkspace
-	res, err := h.executeSingle(ctx, spec, []byte(req.Code), []byte(req.Stdin))
-	if err != nil {
-		if errors.Is(err, errImageNotPulled) {
-			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-			return
-		}
-		log.Printf("[sandbox] execution error (%s): %v", lang, err)
-		http.Error(w, "sandbox execution failed", http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(res)
+	return h.executeSingle(runCtx, spec, []byte(req.Code), []byte(req.Stdin))
 }
 
-// >>> [ADDED] POST /sandbox/run-workspace (multi-file workspace execution via 2-Exec tar hydration)
-func (h *Handler) HandleRunWorkspace(w http.ResponseWriter, r *http.Request) {
+// RunWorkspace packages the jailed workspace via ExportTar and executes it via the 2-Exec sleeper pattern.
+func (h *Handler) RunWorkspace(ctx context.Context, req RunWorkspaceRequest) (RunResponse, error) {
+	if h.cli == nil {
+		return RunResponse{}, ErrDockerUnavailable
+	}
 	if h.exporter == nil {
-		http.Error(w, "workspace exporter not configured", http.StatusInternalServerError)
-		return
+		return RunResponse{}, errors.New("workspace exporter not configured")
+	}
+	if len(req.Command) > maxCodeBytes || len(req.Stdin) > maxCodeBytes {
+		return RunResponse{}, ErrPayloadTooLarge
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxCodeBytes)
-
-	var req RunWorkspaceRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid or oversized request payload", http.StatusBadRequest)
-		return
-	}
-
-	lang, spec, ok := resolveLanguage(w, req.Language)
-	if !ok {
-		return
+	_, spec, err := resolveLanguage(req.Language)
+	if err != nil {
+		return RunResponse{}, err
 	}
 
 	var execCmd []string
@@ -352,8 +360,7 @@ func (h *Handler) HandleRunWorkspace(w http.ResponseWriter, r *http.Request) {
 		}
 		cleanEntry, valid := sanitizeRelativePath(entry)
 		if !valid {
-			http.Error(w, "invalid entry path", http.StatusBadRequest)
-			return
+			return RunResponse{}, ErrInvalidEntryPath
 		}
 		// Pass entry as positional argument $1 to prevent shell injection.
 		execCmd = []string{"sh", "-c", spec.workspaceCmd, "_", cleanEntry}
@@ -362,33 +369,66 @@ func (h *Handler) HandleRunWorkspace(w http.ResponseWriter, r *http.Request) {
 	select {
 	case h.sem <- struct{}{}:
 		defer func() { <-h.sem }()
-	case <-r.Context().Done():
-		http.Error(w, "request canceled", http.StatusRequestTimeout)
-		return
+	case <-ctx.Done():
+		return RunResponse{}, ctx.Err()
 	}
 
 	var tarBuf bytes.Buffer
 	if err := h.exporter.ExportTar(&tarBuf, maxWorkspaceBytes); err != nil {
-		if strings.Contains(err.Error(), "exceeds") {
-			http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
-			return
-		}
-		log.Printf("[sandbox] workspace export error: %v", err)
-		http.Error(w, "failed to package workspace", http.StatusInternalServerError)
+		return RunResponse{}, err
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, workspaceExecTimeout)
+	defer cancel()
+
+	return h.executeWorkspace(runCtx, spec, tarBuf.Bytes(), execCmd, []byte(req.Stdin))
+}
+// <<< [END M4 ADDED]
+
+// --- HTTP Handlers (thin wrappers kept so cmd/sidecar continues working) ---
+
+// GET /sandbox/runtimes
+// [M4 MODIFIED] delegates directly to h.Runtimes()
+func (h *Handler) HandleRuntimes(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(h.Runtimes())
+}
+
+// POST /sandbox/run (fast single-file execution via base64 startup decode)
+// [M4 MODIFIED] delegates directly to h.Run() and maps domain errors to HTTP status codes
+func (h *Handler) HandleRun(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxCodeBytes)
+
+	var req RunRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid or oversized request payload", http.StatusBadRequest)
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), workspaceExecTimeout)
-	defer cancel()
-
-	res, err := h.executeWorkspace(ctx, spec, tarBuf.Bytes(), execCmd, []byte(req.Stdin))
+	res, err := h.Run(r.Context(), req)
 	if err != nil {
-		if errors.Is(err, errImageNotPulled) {
-			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-			return
-		}
-		log.Printf("[sandbox] workspace execution error (%s): %v", lang, err)
-		http.Error(w, "sandbox execution failed", http.StatusInternalServerError)
+		writeSandboxHTTPError(w, req.Language, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(res)
+}
+
+// >>> [ADDED] POST /sandbox/run-workspace (multi-file workspace execution via 2-Exec tar hydration)
+// [M4 MODIFIED] delegates directly to h.RunWorkspace() and maps domain errors to HTTP status codes
+func (h *Handler) HandleRunWorkspace(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxCodeBytes)
+
+	var req RunWorkspaceRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid or oversized request payload", http.StatusBadRequest)
+		return
+	}
+
+	res, err := h.RunWorkspace(r.Context(), req)
+	if err != nil {
+		writeSandboxHTTPError(w, req.Language, err)
 		return
 	}
 
@@ -396,6 +436,27 @@ func (h *Handler) HandleRunWorkspace(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(res)
 }
 // <<< [END ADDED]
+
+// >>> [M4 ADDED] central HTTP status code mapper for legacy cmd/sidecar routes
+func writeSandboxHTTPError(w http.ResponseWriter, lang string, err error) {
+	switch {
+	case errors.Is(err, ErrBrowserPreviewOnly),
+		errors.Is(err, ErrUnsupportedLanguage),
+		errors.Is(err, ErrInvalidEntryPath),
+		errors.Is(err, ErrPayloadTooLarge):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, ErrImageNotPulled):
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+	case strings.Contains(err.Error(), "exceeds"):
+		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+	case errors.Is(err, context.Canceled):
+		http.Error(w, "request canceled", http.StatusRequestTimeout)
+	default:
+		log.Printf("[sandbox] execution error (%s): %v", lang, err)
+		http.Error(w, "sandbox execution failed", http.StatusInternalServerError)
+	}
+}
+// <<< [END M4 ADDED]
 
 // [MODIFIED] renamed from execute -> executeSingle and reused shared HostConfig/cleanup helpers
 func (h *Handler) executeSingle(ctx context.Context, spec runtimeSpec, code, stdin []byte) (RunResponse, error) {
@@ -432,7 +493,8 @@ func (h *Handler) executeSingle(ctx context.Context, spec runtimeSpec, code, std
 	)
 	if err != nil {
 		if client.IsErrNotFound(err) {
-			return RunResponse{}, fmt.Errorf("%w: run `docker pull %s`", errImageNotPulled, spec.image)
+			// [M4 MODIFIED] updated errImageNotPulled -> exported ErrImageNotPulled
+			return RunResponse{}, fmt.Errorf("%w: run `docker pull %s`", ErrImageNotPulled, spec.image)
 		}
 		return RunResponse{}, err
 	}
@@ -523,7 +585,8 @@ func (h *Handler) executeWorkspace(ctx context.Context, spec runtimeSpec, tarArc
 	)
 	if err != nil {
 		if client.IsErrNotFound(err) {
-			return RunResponse{}, fmt.Errorf("%w: run `docker pull %s`", errImageNotPulled, spec.image)
+			// [M4 MODIFIED] updated errImageNotPulled -> exported ErrImageNotPulled
+			return RunResponse{}, fmt.Errorf("%w: run `docker pull %s`", ErrImageNotPulled, spec.image)
 		}
 		return RunResponse{}, err
 	}
@@ -693,23 +756,24 @@ func (h *Handler) forceRemoveContainer(id string) {
 	_ = h.cli.ContainerRemove(cleanCtx, id, container.RemoveOptions{Force: true})
 }
 
-func resolveLanguage(w http.ResponseWriter, raw string) (string, runtimeSpec, bool) {
+// [M4 MODIFIED] removed http.ResponseWriter dependency; returns typed sentinel error instead
+func resolveLanguage(raw string) (string, runtimeSpec, error) {
 	lang := strings.ToLower(strings.TrimSpace(raw))
 	if canonical, aliased := languageAliases[lang]; aliased {
 		lang = canonical
 	}
 	if lang == "html" || lang == "css" {
-		http.Error(w, "html and css must be rendered in the client preview iframe", http.StatusBadRequest)
-		return "", runtimeSpec{}, false
+		return "", runtimeSpec{}, ErrBrowserPreviewOnly
 	}
 	spec, ok := runtimes[lang]
 	if !ok {
-		http.Error(w, "unsupported language", http.StatusBadRequest)
-		return "", runtimeSpec{}, false
+		return "", runtimeSpec{}, ErrUnsupportedLanguage
 	}
-	return lang, spec, true
+	return lang, spec, nil
 }
 
+// Strict forward-slash relative path check for Linux container execution.
+// (Paths coming from io/fs.WalkDir / TreeEntry.Path are always forward-slash separated.)
 func sanitizeRelativePath(p string) (string, bool) {
 	if strings.ContainsRune(p, '\x00') || strings.Contains(p, `\`) {
 		return "", false
