@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	iofs "io/fs"
+	"strings"
 	"log"
 
 	"compile-sidecar/internal/fs"
@@ -48,6 +49,7 @@ func main() {
 	watcherSvc := wailsapp.NewWatcherService(func() *application.App { return app })
 	gitSvc := wailsapp.NewGitService(fsHandler)
 	ptySvc := wailsapp.NewPTYService(fsHandler, func() *application.App { return app })
+	distSvc := wailsapp.NewDistributionService(keyringStore.ConfigDir(), func() *application.App { return app })
 	dapSvc := wailsapp.NewDAPService(keyringStore.ConfigDir(), func() *application.App { return app })
 
 	app = application.New(application.Options{
@@ -60,6 +62,7 @@ func main() {
 			application.NewService(winSvc),
 			application.NewService(watcherSvc),
 			application.NewService(gitSvc),
+			application.NewService(distSvc),
 			application.NewService(ptySvc),
 			application.NewService(dapSvc),
 			application.NewService(aiSvc),
@@ -70,6 +73,21 @@ func main() {
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(distFS),
 		},
+		SingleInstance: &application.SingleInstanceOptions{
+       UniqueID: "com.compile.editor",
+       OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
+           if mainWindow != nil {
+               mainWindow.UnMinimise()
+               mainWindow.Focus()
+           }
+           for _, arg := range data.Args {
+               if strings.HasPrefix(arg, "comiple://") && app != nil {
+                   app.Event.Emit("auth-callback", arg)
+                   break
+               }
+           }
+       },
+   },
 	})
 
 	mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{

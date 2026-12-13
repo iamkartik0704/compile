@@ -4,6 +4,7 @@
 import { Events } from "@wailsio/runtime";
 import {
   FSService,
+  DistributionService,
   DAPService,
   AIService,
   GitService,
@@ -124,7 +125,8 @@ export function installWailsApiBridge() {
     // ============================================================
     // 1. WINDOW CONTROLS (Live — backed by Go WindowService)
     // ============================================================
-    getAppVersion: () => WindowService.GetAppVersion(),
+    //getAppVersion: () => WindowService.GetAppVersion(),//
+    getAppVersion: () => DistributionService.GetAppVersion(),
     openUrl: (url) => WindowService.OpenURL(url),
     minimizeWindow: () => WindowService.Minimise(),
     maximizeWindow: () => WindowService.ToggleMaximise(),
@@ -132,10 +134,11 @@ export function installWailsApiBridge() {
     toggleDevTools: () => WindowService.ToggleDevTools(),
 
     // Auto-updater & raw Electron IPC (not applicable / pending)
-    checkForUpdates: async () => ({ updateAvailable: false }),
+    //checkForUpdates: async () => ({ updateAvailable: false }),//
+    checkForUpdates: () => DistributionService.CheckForUpdates(),
     installUpdate: () => warnNotMigrated("installUpdate"),
-    onUpdateDownloaded: noopListener("onUpdateDownloaded"),
-    onUpdateAvailableMacos: noopListener("onUpdateAvailableMacos"),
+    //onUpdateDownloaded: noopListener("onUpdateDownloaded"),
+    //onUpdateAvailableMacos: noopListener("onUpdateAvailableMacos"),
     newWindow: async () => {
       warnNotMigrated("newWindow");
       return {
@@ -572,9 +575,20 @@ export function installWailsApiBridge() {
     // onLspServerReset: noopListener("onLspServerReset"),
     ////////////
     // onShowMissingToolchainModal: noopListener("onShowMissingToolchainModal"),
-    cancelToolchainDownload: async () => ({ success: true }),
-    onToolchainDownloadProgress: noopListener("onToolchainDownloadProgress"),
-    onToolchainDownloadError: noopListener("onToolchainDownloadError"),
+    //cancelToolchainDownload: async () => ({ success: true }),
+    //onToolchainDownloadProgress: noopListener("onToolchainDownloadProgress"),
+    //onToolchainDownloadError: noopListener("onToolchainDownloadError"),
+    startToolchainDownload: () => DistributionService.StartToolchainDownload(),
+    cancelToolchainDownload: () =>
+      DistributionService.CancelToolchainDownload(),
+    onUpdateDownloaded: (cb) => bindSingleEvent("update-downloaded", cb),
+    onUpdateAvailableMacos: (cb) =>
+      bindSingleEvent("update-available-macos", cb),
+    onToolchainDownloadProgress: (cb) =>
+      bindSingleEvent("toolchain-download-progress", cb),
+    onToolchainDownloadError: (cb) =>
+      bindSingleEvent("toolchain-download-error", cb),
+    onAuthCallback: (cb) => bindSingleEvent("auth-callback", cb),
 
     // AI & Credentials (never store raw keys in localStorage; wait for Go OS keyring in M5)
     // sendAIPrompt: async () => {
@@ -903,7 +917,7 @@ export function installWailsApiBridge() {
       }
     },
 
-    onAuthCallback: noopListener("onAuthCallback"),
+    // onAuthCallback: noopListener("onAuthCallback"),
 
     // DSA Explainer & DAP Debugger
     // runInstrumentedCode: async () => ({
@@ -996,7 +1010,7 @@ export function installWailsApiBridge() {
 
   window.api = api;
 }
-console.log("HMR lice");
+// console.log("HMR lice");        testing purpose
 
 // Auto-install during ES module evaluation so window.api exists before App.jsx imports Supabase.
 installWailsApiBridge();

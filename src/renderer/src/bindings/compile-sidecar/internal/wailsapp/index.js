@@ -4,6 +4,7 @@
 
 import * as AIService from "./aiservice.js";
 import * as DAPService from "./dapservice.js";
+import * as DistributionService from "./distributionservice.js";
 import * as FSService from "./fsservice.js";
 import * as GitService from "./gitservice.js";
 import * as KeyringService from "./keyringservice.js";
@@ -16,6 +17,7 @@ import * as WindowService from "./windowservice.js";
 export {
     AIService,
     DAPService,
+    DistributionService,
     FSService,
     GitService,
     KeyringService,

@@ -64,3 +64,6 @@ workspace/
 dist-wails/
 *~
 *.un~
+
+wails_*.syso
+build/bin/
