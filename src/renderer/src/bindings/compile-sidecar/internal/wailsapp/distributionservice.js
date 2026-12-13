@@ -36,6 +36,20 @@ export function GetAppVersion() {
 }
 
 /**
+ * @returns {$CancellablePromise<string>}
+ */
+export function GetStartupWorkspace() {
+    return $Call.ByID(3908827467);
+}
+
+/**
+ * @returns {$CancellablePromise<boolean>}
+ */
+export function InstallUpdate() {
+    return $Call.ByID(2540583379);
+}
+
+/**
  * @returns {$CancellablePromise<dist$0.DownloadResult>}
  */
 export function StartToolchainDownload() {

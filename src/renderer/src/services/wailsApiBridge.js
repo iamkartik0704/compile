@@ -136,7 +136,8 @@ export function installWailsApiBridge() {
     // Auto-updater & raw Electron IPC (not applicable / pending)
     //checkForUpdates: async () => ({ updateAvailable: false }),//
     checkForUpdates: () => DistributionService.CheckForUpdates(),
-    installUpdate: () => warnNotMigrated("installUpdate"),
+    // installUpdate: () => warnNotMigrated("installUpdate"),
+    installUpdate: () => DistributionService.InstallUpdate(),
     //onUpdateDownloaded: noopListener("onUpdateDownloaded"),
     //onUpdateAvailableMacos: noopListener("onUpdateAvailableMacos"),
     newWindow: async () => {
@@ -192,8 +193,12 @@ export function installWailsApiBridge() {
     // 2. FILE OPERATIONS (Live — backed by Go os.Root FSService)
     // ============================================================
     getStartupWorkspace: async () => {
-      const dir = await FSService.GetWorkspaceDir();
-      return dir || null;
+      try {
+        const dir = await DistributionService.GetStartupWorkspace();
+        return dir || null;
+      } catch {
+        return null;
+      }
     },
 
     selectFolder: async () => {
