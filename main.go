@@ -91,18 +91,31 @@ func main() {
    },
 	})
 
+	// mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
+	// 	// Title:            "comπle Editor",
+	// 	Title: "com\u03c0le Editor",
+	// 	Width:            1400,
+	// 	Height:           900,
+	// 	MinWidth:         900,
+	// 	MinHeight:        600,
+	// 	Frameless:        true, // [M4 ADDED] hides the native OS titlebar so only your custom header shows
+	// 	BackgroundColour: application.NewRGB(17, 17, 17),
+	// 	URL:              "/",
+	// })
+
 	mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		// Title:            "comπle Editor",
-		Title: "com\u03c0le Editor",
-		Width:            1400,
-		Height:           900,
-		MinWidth:         900,
-		MinHeight:        600,
-		Frameless:        true, // [M4 ADDED] hides the native OS titlebar so only your custom header shows
+		Title:            "com\u03c0le Editor",
+		Width:            1180,
+		Height:           720,
+		MinWidth:         800,
+		MinHeight:        540,
+		Frameless:        true,
 		BackgroundColour: application.NewRGB(17, 17, 17),
 		URL:              "/",
 	})
-
+	mainWindow.Center()
+	mainWindow.Maximise()
+	
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}

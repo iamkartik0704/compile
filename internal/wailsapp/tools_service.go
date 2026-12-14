@@ -65,3 +65,8 @@ func (s *ToolsService) PostmanRequest(ctx context.Context, rawURL string, opts t
 func (s *ToolsService) RunInstrumentedCode(ctx context.Context, req tools.DSARequest) tools.DSAResult {
 	return s.dsaRunner.Run(ctx, req)
 }
+
+
+func (s *ToolsService) RunCommand(ctx context.Context, command, cwd string) tools.CommandResult {
+	return tools.RunShellCommand(ctx, command, cwd)
+}

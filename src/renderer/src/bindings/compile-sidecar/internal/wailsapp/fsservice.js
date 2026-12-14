@@ -11,6 +11,16 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as fs$0 from "../fs/models.js";
 
 /**
+ * @param {string} srcPath
+ * @param {string} destPath
+ * @param {string} mode
+ * @returns {$CancellablePromise<void>}
+ */
+export function CopyOrMoveItem(srcPath, destPath, mode) {
+    return $Call.ByID(1875921756, srcPath, destPath, mode);
+}
+
+/**
  * @param {string} filePath
  * @returns {$CancellablePromise<void>}
  */
@@ -83,6 +93,23 @@ export function ReadFile(filePath) {
  */
 export function RenameItem(oldPath, newPath) {
     return $Call.ByID(3625116811, oldPath, newPath);
+}
+
+/**
+ * @param {string} itemPath
+ * @returns {$CancellablePromise<void>}
+ */
+export function RevealInExplorer(itemPath) {
+    return $Call.ByID(2859329787, itemPath);
+}
+
+/**
+ * @param {string} $0
+ * @param {string} defaultPath
+ * @returns {$CancellablePromise<string>}
+ */
+export function SaveFileDialog($0, defaultPath) {
+    return $Call.ByID(768588861, $0, defaultPath);
 }
 
 /**

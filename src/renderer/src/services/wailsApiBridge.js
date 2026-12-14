@@ -184,11 +184,16 @@ export function installWailsApiBridge() {
       console.warn(`[wails-bridge] Unhandled invoke channel: ${channel}`);
       return null;
     },
-    on: (channel) => {
-      warnNotMigrated(`on:${channel}`);
-      return () => {};
+    on: (channel, cb) => {
+      if (!channel || typeof cb !== "function") return () => {};
+      return Events.On(channel, (ev) => {
+        const payload =
+          ev && typeof ev === "object" && "data" in ev ? ev.data : ev;
+        cb(
+          Array.isArray(payload) && payload.length === 1 ? payload[0] : payload,
+        );
+      });
     },
-
     // ============================================================
     // 2. FILE OPERATIONS (Live — backed by Go os.Root FSService)
     // ============================================================
@@ -341,25 +346,44 @@ export function installWailsApiBridge() {
     },
 
     // Remaining FS helpers (to be wired in Milestone 5)
-    showSaveDialog: async () => {
-      warnNotMigrated("showSaveDialog");
-      return null;
+    showSaveDialog: async (options = {}) => {
+      try {
+        const selected = await FSService.SaveFileDialog(
+          options?.title || "Save File",
+          options?.defaultPath || "",
+        );
+        return selected || null;
+      } catch {
+        return null;
+      }
     },
     openRecent: async () => {
-      warnNotMigrated("openRecent");
-      return [];
+      try {
+        return JSON.parse(localStorage.getItem("recentFolders") || "[]");
+      } catch {
+        return [];
+      }
     },
-    revealInExplorer: async () => {
-      warnNotMigrated("revealInExplorer");
-      return { success: false };
+    revealInExplorer: async (itemPath) => {
+      try {
+        await FSService.RevealInExplorer(itemPath || "");
+        return { success: true };
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
     },
-    pasteFromOsClipboard: async () => {
-      warnNotMigrated("pasteFromOsClipboard");
-      return { success: false };
-    },
-    copyItem: async () => {
-      warnNotMigrated("copyItem");
-      return { success: false };
+    pasteFromOsClipboard: async () => ({ success: false }),
+    copyItem: async (srcPath, destPath, _rootPath, mode = "copy") => {
+      try {
+        await FSService.CopyOrMoveItem(
+          srcPath || "",
+          destPath || "",
+          mode || "copy",
+        );
+        return { success: true };
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
     },
     watchProject: async (rootPath) => {
       try {
@@ -821,13 +845,25 @@ export function installWailsApiBridge() {
       return () => terminalExitListeners.delete(id);
     },
     // Extension Commands & Auth
-    runCommand: async () => {
-      warnNotMigrated("runCommand");
-      return {
-        success: false,
-        error: "Use SandboxService or wait for M5 terminal",
-      };
+    runCommand: async (command, cwd = "") => {
+      try {
+        return await ToolsService.RunCommand(command || "", cwd || "");
+      } catch (error) {
+        return {
+          success: false,
+          stdout: "",
+          stderr: String(error),
+          error: String(error),
+        };
+      }
     },
+    // runCommand: async () => {
+    //   warnNotMigrated("runCommand");
+    //   return {
+    //     success: false,
+    //     error: "Use SandboxService or wait for M5 terminal",
+    //   };
+    // },
     // startLiveServer: async () => ({
     //   success: false,
     //   error: "Live server migration pending",

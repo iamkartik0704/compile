@@ -1711,6 +1711,40 @@ the new code
     }
   }
 
+  // ── Intercept trackpad pinch / Ctrl+Wheel so only the editor zooms, never the window ──
+  useEffect(() => {
+    let accumulatedDelta = 0
+    const PINCH_STEP_THRESHOLD = 35
+
+    const handleWheelZoom = (e) => {
+      if (!e.ctrlKey) return
+
+      // Block WebView2 / Chromium from zooming the entire window
+      e.preventDefault()
+      e.stopPropagation()
+
+      if (e.deltaY === 0) return
+
+      // Reset accumulator if pinch direction reverses
+      if (accumulatedDelta !== 0 && Math.sign(e.deltaY) !== Math.sign(accumulatedDelta)) {
+        accumulatedDelta = 0
+      }
+
+      accumulatedDelta += e.deltaY
+
+      if (Math.abs(accumulatedDelta) >= PINCH_STEP_THRESHOLD) {
+        const action = accumulatedDelta < 0
+          ? 'editor.action.fontZoomIn'
+          : 'editor.action.fontZoomOut'
+        accumulatedDelta = 0
+        window.dispatchEvent(new CustomEvent('editor-action', { detail: action }))
+      }
+    }
+
+    window.addEventListener('wheel', handleWheelZoom, { passive: false, capture: true })
+    return () => window.removeEventListener('wheel', handleWheelZoom, { capture: true })
+  }, [])
+
   const executeGlobalActionRef = useRef(executeGlobalAction);
   executeGlobalActionRef.current = executeGlobalAction;
 
@@ -2704,7 +2738,8 @@ the new code
       <header className="global-title-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', height: '40px', background: 'var(--bg-activity)', borderBottom: '1px solid var(--border-base)', flexShrink: 0, userSelect: 'none', WebkitAppRegion: 'drag' , '--wails-draggable': 'drag'}}>
 
         {/* Left Section */}
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '24px', WebkitAppRegion: 'no-drag', paddingLeft: navigator.userAgent.toLowerCase().includes('mac') ? '72px' : '0' }}>
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '24px', WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag', paddingLeft: navigator.userAgent.toLowerCase().includes('mac') ? '72px' : '0' }}>
+        {/* <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '24px', WebkitAppRegion: 'no-drag', paddingLeft: navigator.userAgent.toLowerCase().includes('mac') ? '72px' : '0' }}> */}
           <span style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--accent-color, #8b5cf6)', letterSpacing: '0.5px' }}>comπle</span>
           <div style={{ display: 'flex', gap: '16px', fontSize: '13px', color: 'var(--text-muted)' }}>
             {(menuDefsRef.current = [
@@ -2998,7 +3033,8 @@ the new code
             ]).map((menu) => (
               <div key={menu.name} style={{ position: 'relative' }}>
                 <span
-                  style={{ cursor: 'pointer', WebkitAppRegion: 'no-drag','--wails-draggable': 'drag', color: activeMenu === menu.name ? 'var(--text-primary)' : 'inherit' }}
+                style={{ cursor: 'pointer', WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag', color: activeMenu === menu.name ? 'var(--text-primary)' : 'inherit' }}
+                  // style={{ cursor: 'pointer', WebkitAppRegion: 'no-drag','--wails-draggable': 'drag', color: activeMenu === menu.name ? 'var(--text-primary)' : 'inherit' }}
                   className="menu-item"
                   onClick={(e) => { e.stopPropagation(); setActiveMenu(activeMenu === menu.name ? null : menu.name) }}
                 >
@@ -3054,7 +3090,9 @@ the new code
         </div>
 
         {/* Center Section */}
-        <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '16px', WebkitAppRegion: 'no-drag' }}>
+        {/* <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '16px', WebkitAppRegion: 'no-drag' }}> */}
+        {/* Center Section */}
+<div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '16px', WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag' }}>
           <button
             type="button"
             className="command-center"
@@ -3070,7 +3108,8 @@ the new code
         </div>
 
         {/* Right Section */}
-        <div style={{ flex: 1, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px', WebkitAppRegion: 'no-drag' }}>
+        {/* <div style={{ flex: 1, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px', WebkitAppRegion: 'no-drag' }}> */}
+        <div style={{ flex: 1, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px', WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag' }}>
           <div style={{ display: 'flex', gap: '4px', color: 'var(--text-muted)', marginRight: '8px' }}>
             <div onClick={() => setActivePanel(activePanel === 'explorer' ? null : 'explorer')} style={{ padding: '4px', borderRadius: '4px', cursor: 'pointer', display: 'flex', background: activePanel === 'explorer' ? 'var(--bg-dark)' : 'transparent' }} title="Toggle Sidebar"><PanelLeft size={14} /></div>
             <div onClick={() => setShowTerminal(!showTerminal)} style={{ padding: '4px', borderRadius: '4px', cursor: 'pointer', display: 'flex', background: showTerminal ? 'var(--bg-dark)' : 'transparent' }} title="Toggle Terminal"><PanelBottom size={14} /></div>
@@ -3116,7 +3155,8 @@ the new code
               color: rightPanel === 'chat' ? 'var(--accent-color, #8b5cf6)' : 'var(--text-muted)',
               border: `1px solid ${rightPanel === 'chat' ? 'var(--accent-color, #8b5cf6)' : 'var(--border-base)'}`,
               padding: '4px 10px', borderRadius: '6px', fontSize: '11px',
-              fontWeight: '500', cursor: 'pointer', WebkitAppRegion: 'no-drag','--wails-draggable': 'drag',
+              fontWeight: '500', cursor: 'pointer', WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag',
+              // fontWeight: '500', cursor: 'pointer', WebkitAppRegion: 'no-drag','--wails-draggable': 'drag',
               transition: 'all 0.2s'
             }}
             title="Toggle AI Agent"
@@ -3126,7 +3166,8 @@ the new code
           </button>
 
           {navigator.userAgent.toLowerCase().includes('mac') ? null : (
-            <div style={{ display: 'flex', gap: '12px', color: 'var(--text-muted)', alignItems: 'center', marginLeft: '12px', WebkitAppRegion: 'no-drag' ,'--wails-draggable': 'drag'}}>
+            <div style={{ display: 'flex', gap: '12px', color: 'var(--text-muted)', alignItems: 'center', marginLeft: '12px', WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag' }}>
+            {/* <div style={{ display: 'flex', gap: '12px', color: 'var(--text-muted)', alignItems: 'center', marginLeft: '12px', WebkitAppRegion: 'no-drag' ,'--wails-draggable': 'drag'}}> */}
               <div style={{ padding: '4px 8px', cursor: 'pointer', display: 'flex', borderRadius: '4px', transition: 'all 0.1s' }} onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(128, 128, 128, 0.2)'} onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'} onClick={() => window.api?.minimizeWindow?.()} title="Minimize"><Minus size={16} /></div>
               <div style={{ padding: '4px 8px', cursor: 'pointer', display: 'flex', borderRadius: '4px', transition: 'all 0.1s' }} onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(128, 128, 128, 0.2)'} onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'} onClick={() => window.api?.maximizeWindow?.()} title="Maximize"><Square size={14} /></div>
               <div style={{ padding: '4px 8px', cursor: 'pointer', display: 'flex', borderRadius: '4px', transition: 'all 0.1s', color: 'inherit' }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#e81123'; e.currentTarget.style.color = '#fff' }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; e.currentTarget.style.color = 'inherit' }} onClick={() => window.api?.closeWindow?.()} title="Close"><X size={16} /></div>
@@ -3135,7 +3176,8 @@ the new code
         </div>
       </header>
 
-      <div className="ide-layout" style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+      {/* <div className="ide-layout" style={{ display: 'flex', flex: 1, overflow: 'hidden' }}> */}
+      <div className="ide-layout" style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
 
         {/* ── Activity Bar (VS Code style) ── */}
         <ActivityBar
@@ -4246,7 +4288,8 @@ the new code
                   )}
                 </span>
               )}
-              <span className="status-item" style={{ cursor: 'pointer' }} onClick={() => setShowSettings(true)} title="Settings">
+              {/* <span className="status-item" style={{ cursor: 'pointer' }} onClick={() => setShowSettings(true)} title="Settings"> */}
+              <span className="status-item" style={{ cursor: 'pointer' }} onClick={() => handleOpenFile('settings:main', 'Settings')} title="Settings">
                 {keyCount > 0 ? (
                   <span className="status-key-ok"><Key size={12} /> {keyCount} key{keyCount > 1 ? 's' : ''}</span>
                 ) : (

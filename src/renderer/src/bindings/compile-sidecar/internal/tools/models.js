@@ -6,6 +6,62 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+export class CommandResult {
+    /**
+     * Creates a new CommandResult instance.
+     * @param {Partial<CommandResult>} [$$source = {}] - The source object to create the CommandResult.
+     */
+    constructor($$source = {}) {
+        if (!("success" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["success"] = false;
+        }
+        if (!("stdout" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["stdout"] = "";
+        }
+        if (!("stderr" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["stderr"] = "";
+        }
+        if (!("exitCode" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["exitCode"] = 0;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["error"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CommandResult instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {CommandResult}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CommandResult(/** @type {Partial<CommandResult>} */($$parsedSource));
+    }
+}
+
 export class DSARequest {
     /**
      * Creates a new DSARequest instance.

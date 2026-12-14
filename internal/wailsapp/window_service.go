@@ -18,7 +18,7 @@ func NewWindowService(getApp func() *application.App, getWin func() *application
 	}
 }
 
-func (s *WindowService) GetAppVersion() string { return "1.1.17" }
+func (s *WindowService) GetAppVersion() string { return "2.0.0" }
 
 func (s *WindowService) Minimise() {
 	if win := s.getWin(); win != nil {

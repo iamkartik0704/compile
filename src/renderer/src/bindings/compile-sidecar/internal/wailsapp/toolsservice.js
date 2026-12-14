@@ -36,12 +36,23 @@ export function PostmanRequest(rawURL, opts) {
 }
 
 /**
+ * @param {string} command
+ * @param {string} cwd
+ * @returns {$CancellablePromise<tools$0.CommandResult>}
+ */
+export function RunCommand(command, cwd) {
+    return $Call.ByID(3216619384, command, cwd).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType2($result);
+    }));
+}
+
+/**
  * @param {tools$0.DSARequest} req
  * @returns {$CancellablePromise<tools$0.DSAResult>}
  */
 export function RunInstrumentedCode(req) {
     return $Call.ByID(3313810774, req).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType2($result);
+        return $$createType3($result);
     }));
 }
 
@@ -52,7 +63,7 @@ export function RunInstrumentedCode(req) {
  */
 export function StartLiveServer(rootPath, openPath) {
     return $Call.ByID(1556757747, rootPath, openPath).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType3($result);
+        return $$createType4($result);
     }));
 }
 
@@ -61,13 +72,14 @@ export function StartLiveServer(rootPath, openPath) {
  */
 export function StopLiveServer() {
     return $Call.ByID(1891379059).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType4($result);
+        return $$createType5($result);
     }));
 }
 
 // Private type creation functions
 const $$createType0 = $models.WasmContentResult.createFrom;
 const $$createType1 = tools$0.PostmanResponse.createFrom;
-const $$createType2 = tools$0.DSAResult.createFrom;
-const $$createType3 = tools$0.LiveServerResult.createFrom;
-const $$createType4 = tools$0.StopResult.createFrom;
+const $$createType2 = tools$0.CommandResult.createFrom;
+const $$createType3 = tools$0.DSAResult.createFrom;
+const $$createType4 = tools$0.LiveServerResult.createFrom;
+const $$createType5 = tools$0.StopResult.createFrom;
