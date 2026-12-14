@@ -67,3 +67,6 @@ dist-wails/
 
 wails_*.syso
 build/bin/
+
+!internal/dist/
+!**/internal/dist/
