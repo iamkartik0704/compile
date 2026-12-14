@@ -14,10 +14,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"strconv"
 )
 
 var AppVersion = "2.0.0"
@@ -55,6 +55,11 @@ type UpdateCheckResult struct {
 	Version string `json:"version,omitempty"`
 	URL     string `json:"url,omitempty"`
 	Message string `json:"message,omitempty"`
+}
+
+type releaseAsset struct {
+	Name               string `json:"name"`
+	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
 type Callbacks struct {
@@ -151,13 +156,10 @@ func (m *Manager) CheckForUpdates(ctx context.Context) UpdateCheckResult {
 	defer resp.Body.Close()
 
 	var rel struct {
-		TagName string `json:"tag_name"`
-		HTMLURL string `json:"html_url"`
-		Body    string `json:"body"`
-		Assets  []struct {
-			Name               string `json:"name"`
-			BrowserDownloadURL string `json:"browser_download_url"`
-		} `json:"assets"`
+		TagName string         `json:"tag_name"`
+		HTMLURL string         `json:"html_url"`
+		Body    string         `json:"body"`
+		Assets  []releaseAsset `json:"assets"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
 		return UpdateCheckResult{Status: "error", Message: err.Error()}
@@ -194,11 +196,31 @@ func (m *Manager) CheckForUpdates(ctx context.Context) UpdateCheckResult {
 		}
 	}
 
-	if m.cb.OnUpdateAvailable != nil && rel.HTMLURL != "" {
-		m.cb.OnUpdateAvailable(rel.HTMLURL)
+	updateURL := rel.HTMLURL
+	if runtime.GOOS == "linux" {
+		if assetURL := selectLinuxReleaseAsset(rel.Assets); assetURL != "" {
+			updateURL = assetURL
+		}
 	}
-	return UpdateCheckResult{Status: "available", Version: latest, URL: rel.HTMLURL}
+
+	if m.cb.OnUpdateAvailable != nil && updateURL != "" {
+		m.cb.OnUpdateAvailable(updateURL)
+	}
+	return UpdateCheckResult{Status: "available", Version: latest, URL: updateURL}
 }
+
+func selectLinuxReleaseAsset(assets []releaseAsset) string {
+	for _, extension := range []string{".deb", ".tar.gz"} {
+		for _, asset := range assets {
+			name := strings.ToLower(asset.Name)
+			if strings.Contains(name, "linux") && strings.HasSuffix(name, extension) {
+				return asset.BrowserDownloadURL
+			}
+		}
+	}
+	return ""
+}
+
 
 func (m *Manager) downloadWindowsUpdate(version, notes, assetName, downloadURL string) {
 	defer func() {
