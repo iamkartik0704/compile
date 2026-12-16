@@ -4,7 +4,7 @@ comπle is a Wails v3 desktop IDE with a Go backend and a React/Monaco editor. T
 
 ## Build from source
 
-Install Go **1.26.12**, Node.js **24 LTS**, and Git. Build the frontend before calling Go because the executable embeds `dist-wails`.
+Install Git, the Go version in [go.mod](go.mod), and the Node.js version in the [build workflow](.github/workflows/build.yml). Build the frontend before calling Go because the executable embeds `dist-wails`.
 
 ```sh
 npm ci --ignore-scripts
