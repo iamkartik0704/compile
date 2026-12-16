@@ -26,7 +26,7 @@
     "@vscode/tree-sitter-wasm": "^0.3.1",
     "@wailsio/runtime": "^3.1.0",
     "@xyflow/react": "^12.11.1",
-    "acorn": "^8.17.0",
+    "acorn": "^8.19.2",
     "acorn-jsx": "^5.3.2",
     "dagre": "^0.8.5",
     "diff": "^9.0.0",
