@@ -51,7 +51,7 @@ cat >"$plist" <<EOF
 </dict></plist>
 EOF
 plutil -lint "$plist"
-lipo -verify_arch "$(uname -m)" "$contents/MacOS/compile"
+lipo "$contents/MacOS/compile" -verify_arch "$(uname -m)"
 
 if [[ ${COMPILE_REQUIRE_MAC_SIGNING:-0} == 1 ]]; then
   : "${MAC_SIGNING_IDENTITY:?Expected a Developer ID Application identity}"
