@@ -34,7 +34,6 @@
     "framer-motion": "^13.2.0",
     "lucide-react": "^1.91.0",
     "monaco-editor": "0.55.1",
-    "monaco-languageclient": "^8.1.1",
     "pyright": "^1.1.410",
     "react-force-graph-3d": "^1.29.1",
     "react-markdown": "^10.1.0",
