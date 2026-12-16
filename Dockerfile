@@ -9,7 +9,7 @@ ARG SUPABASE_PUBLIC_URL
 ARG SUPABASE_PUBLISHABLE_VALUE
 RUN VITE_SUPABASE_URL="$SUPABASE_PUBLIC_URL" VITE_SUPABASE_ANON_KEY="$SUPABASE_PUBLISHABLE_VALUE" npm run build
 
-FROM golang:1.26.12-trixie@sha256:d4ca7b1da911392371dfaa6475e733b7a6426da36ab8d28ccc7b0899c8191cf9 AS linux-build
+FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS linux-build
 ENV CGO_ENABLED=1 GOTOOLCHAIN=local
 RUN apt-get update \
  && apt-get install -y --no-install-recommends build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev \
