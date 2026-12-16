@@ -1,71 +1,26 @@
-# Keep the build context small and free of secrets.
-# NOTE: electron-builder packages '**/*' from the project root, so anything
-# that gets into the context can end up inside the packaged app.
-
-# VCS / editor / agent folders
-.git
-.github
-.vscode
-.idea
-.claude
-.cache
-.freebuff
-
-# Secrets — passed in via BuildKit secret mounts instead
-.env
-.env.*
-
-# Dependencies & build output (rebuilt inside the image)
-node_modules
-out
-dist
-dist-toolchains
-release
-resources/llvm-*
-compile ide
-
-# Local scratch, logs, dumps
-*.log
-*.txt
-*.zip
-*.pdf
-*.docx
-logs_extracted
-dev-fixtures
-dsa-test
-commit.html
-checks.html
-runs.json
-jobs.json
-release.json
-release_info.json
-diff*.txt
-temp_*
-test_*
-test-*.js
-test*.js
-scratch-*.js
-patch*.js
-*Check.js
-check*.js
-bisect.js
-findMissingBrace.js
-fix-*encodings.js
-modify-app.js
-reapply-styles.js
-get_*actions.js
-extract_files.py
-clean_releases.mjs
-upload_assets*.mjs
-electron.vite.config.*.mjs
-compile_commands.json
-codebase-deep-dive.md
-implementation_plan.md
-settings
-
-# Docker / CI files themselves
-Dockerfile
-docker-compose*.yml
-Jenkinsfile
-
-workspace
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!vite.wails.config.mjs
+!go.mod
+!go.sum
+!main.go
+!internal/
+!internal/**
+!cmd/
+!cmd/sidecar/
+!cmd/sidecar/main.go
+!src/
+!src/renderer/
+!src/renderer/**
+!public/
+!public/**
+!build/
+!build/icon.png
+!scripts/
+!scripts/package-linux.sh
+!docker/
+!docker/entrypoint.sh
+!docker/healthcheck.sh
+!docker/openbox-rc.xml

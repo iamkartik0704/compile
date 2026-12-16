@@ -15,9 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/client"
-	"github.com/docker/docker/pkg/stdcopy"
+	"github.com/containerd/errdefs"
+	"github.com/moby/moby/api/pkg/stdcopy"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 )
 
 const (
@@ -229,6 +230,7 @@ type RunWorkspaceRequest struct {
 	Command  string `json:"command"` // optional custom shell command (e.g. "pytest" or "go test ./...")
 	Stdin    string `json:"stdin"`
 }
+
 // <<< [END ADDED]
 
 type RunResponse struct {
@@ -246,7 +248,7 @@ type RuntimeInfo struct {
 
 // [MODIFIED] accept WorkspaceExporter parameter
 func NewHandler(exporter WorkspaceExporter) (*Handler, error) {
-	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	cli, err := client.New(client.FromEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +277,7 @@ func (h *Handler) DockerAvailable(ctx context.Context) bool {
 	}
 	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	_, err := h.cli.Ping(pingCtx)
+	_, err := h.cli.Ping(pingCtx, client.PingOptions{})
 	return err == nil
 }
 
@@ -383,6 +385,7 @@ func (h *Handler) RunWorkspace(ctx context.Context, req RunWorkspaceRequest) (Ru
 
 	return h.executeWorkspace(runCtx, spec, tarBuf.Bytes(), execCmd, []byte(req.Stdin))
 }
+
 // <<< [END M4 ADDED]
 
 // --- HTTP Handlers (thin wrappers kept so cmd/sidecar continues working) ---
@@ -435,6 +438,7 @@ func (h *Handler) HandleRunWorkspace(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(res)
 }
+
 // <<< [END ADDED]
 
 // >>> [M4 ADDED] central HTTP status code mapper for legacy cmd/sidecar routes
@@ -456,6 +460,7 @@ func writeSandboxHTTPError(w http.ResponseWriter, lang string, err error) {
 		http.Error(w, "sandbox execution failed", http.StatusInternalServerError)
 	}
 }
+
 // <<< [END M4 ADDED]
 
 // [MODIFIED] renamed from execute -> executeSingle and reused shared HostConfig/cleanup helpers
@@ -473,26 +478,21 @@ func (h *Handler) executeSingle(ctx context.Context, spec runtimeSpec, code, std
 		spec.runCmd,
 	)
 
-	created, err := h.cli.ContainerCreate(
-		ctx,
-		&container.Config{
-			Image:           spec.image,
-			Cmd:             []string{"sh", "-c", bootstrap},
-			Env:             env,
-			WorkingDir:      "/workspace",
-			User:            "1000:1000",
-			NetworkDisabled: true,
-			AttachStdin:     hasStdin,
-			OpenStdin:       hasStdin,
-			StdinOnce:       hasStdin,
+	created, err := h.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Config: &container.Config{
+			Image:       spec.image,
+			Cmd:         []string{"sh", "-c", bootstrap},
+			Env:         env,
+			WorkingDir:  "/workspace",
+			User:        "1000:1000",
+			AttachStdin: hasStdin,
+			OpenStdin:   hasStdin,
+			StdinOnce:   hasStdin,
 		},
-		hardenedHostConfig(spec), // [MODIFIED] moved inline HostConfig struct into shared helper
-		nil,
-		nil,
-		"",
-	)
+		HostConfig: hardenedHostConfig(spec),
+	})
 	if err != nil {
-		if client.IsErrNotFound(err) {
+		if errdefs.IsNotFound(err) {
 			// [M4 MODIFIED] updated errImageNotPulled -> exported ErrImageNotPulled
 			return RunResponse{}, fmt.Errorf("%w: run `docker pull %s`", ErrImageNotPulled, spec.image)
 		}
@@ -501,7 +501,7 @@ func (h *Handler) executeSingle(ctx context.Context, spec runtimeSpec, code, std
 
 	defer h.forceRemoveContainer(created.ID) // [MODIFIED] moved inline defer cleanup into shared helper
 
-	attachResp, err := h.cli.ContainerAttach(ctx, created.ID, container.AttachOptions{
+	attachResp, err := h.cli.ContainerAttach(ctx, created.ID, client.ContainerAttachOptions{
 		Stream: true,
 		Stdin:  hasStdin,
 		Stdout: true,
@@ -512,7 +512,7 @@ func (h *Handler) executeSingle(ctx context.Context, spec runtimeSpec, code, std
 	}
 	defer attachResp.Close()
 
-	if err := h.cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
+	if _, err := h.cli.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 		return RunResponse{}, err
 	}
 
@@ -532,13 +532,13 @@ func (h *Handler) executeSingle(ctx context.Context, spec runtimeSpec, code, std
 		copyDone <- copyErr
 	}()
 
-	statusCh, errCh := h.cli.ContainerWait(ctx, created.ID, container.WaitConditionNotRunning)
+	wait := h.cli.ContainerWait(ctx, created.ID, client.ContainerWaitOptions{})
 
 	var exitCode int64
 	var timedOut bool
 
 	select {
-	case waitErr := <-errCh:
+	case waitErr := <-wait.Error:
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			timedOut = true
 			exitCode = -1
@@ -547,7 +547,7 @@ func (h *Handler) executeSingle(ctx context.Context, spec runtimeSpec, code, std
 		} else {
 			return RunResponse{}, waitErr
 		}
-	case waitRes := <-statusCh:
+	case waitRes := <-wait.Result:
 		exitCode = waitRes.StatusCode
 	}
 
@@ -568,23 +568,18 @@ func (h *Handler) executeWorkspace(ctx context.Context, spec runtimeSpec, tarArc
 	env = append(env, spec.env...)
 
 	// Boot a locked-down sleeper so /workspace tmpfs is mounted before tar extraction.
-	created, err := h.cli.ContainerCreate(
-		ctx,
-		&container.Config{
-			Image:           spec.image,
-			Cmd:             []string{"sleep", "30"},
-			Env:             env,
-			WorkingDir:      "/workspace",
-			User:            "1000:1000",
-			NetworkDisabled: true,
+	created, err := h.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Config: &container.Config{
+			Image:      spec.image,
+			Cmd:        []string{"sleep", "30"},
+			Env:        env,
+			WorkingDir: "/workspace",
+			User:       "1000:1000",
 		},
-		hardenedHostConfig(spec),
-		nil,
-		nil,
-		"",
-	)
+		HostConfig: hardenedHostConfig(spec),
+	})
 	if err != nil {
-		if client.IsErrNotFound(err) {
+		if errdefs.IsNotFound(err) {
 			// [M4 MODIFIED] updated errImageNotPulled -> exported ErrImageNotPulled
 			return RunResponse{}, fmt.Errorf("%w: run `docker pull %s`", ErrImageNotPulled, spec.image)
 		}
@@ -592,12 +587,12 @@ func (h *Handler) executeWorkspace(ctx context.Context, spec runtimeSpec, tarArc
 	}
 	defer h.forceRemoveContainer(created.ID)
 
-	if err := h.cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
+	if _, err := h.cli.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 		return RunResponse{}, err
 	}
 
 	// Exec 1: Stream the jailed workspace tar directly into RAM-backed /workspace.
-	hydrateExec, err := h.cli.ContainerExecCreate(ctx, created.ID, container.ExecOptions{
+	hydrateExec, err := h.cli.ExecCreate(ctx, created.ID, client.ExecCreateOptions{
 		User:         "1000:1000",
 		WorkingDir:   "/workspace",
 		AttachStdin:  true,
@@ -609,7 +604,7 @@ func (h *Handler) executeWorkspace(ctx context.Context, spec runtimeSpec, tarArc
 		return RunResponse{}, fmt.Errorf("create hydrate exec: %w", err)
 	}
 
-	hydrateResp, err := h.cli.ContainerExecAttach(ctx, hydrateExec.ID, container.ExecAttachOptions{})
+	hydrateResp, err := h.cli.ExecAttach(ctx, hydrateExec.ID, client.ExecAttachOptions{})
 	if err != nil {
 		return RunResponse{}, fmt.Errorf("attach hydrate exec: %w", err)
 	}
@@ -619,9 +614,14 @@ func (h *Handler) executeWorkspace(ctx context.Context, spec runtimeSpec, tarArc
 		_ = hydrateResp.CloseWrite()
 	}()
 
-	var tarStderr bytes.Buffer
-	_, copyErr := stdcopy.StdCopy(io.Discard, &tarStderr, hydrateResp.Reader)
+	tarStderr := &cappedBuffer{max: maxOutputBytes}
+	stopOnCancel := context.AfterFunc(ctx, hydrateResp.Close)
+	_, copyErr := stdcopy.StdCopy(io.Discard, tarStderr, hydrateResp.Reader)
+	stopOnCancel()
 	hydrateResp.Close()
+	if ctx.Err() != nil {
+		return RunResponse{}, ctx.Err()
+	}
 	if copyErr != nil {
 		return RunResponse{}, fmt.Errorf("hydrate stream failed: %w", copyErr)
 	}
@@ -631,12 +631,12 @@ func (h *Handler) executeWorkspace(ctx context.Context, spec runtimeSpec, tarArc
 		return RunResponse{}, fmt.Errorf("inspect hydrate exec: %w", err)
 	}
 	if hydrateCode != 0 {
-		return RunResponse{}, fmt.Errorf("workspace extraction failed (exit %d): %s", hydrateCode, strings.TrimSpace(tarStderr.String()))
+		return RunResponse{}, fmt.Errorf("workspace extraction failed (exit %d): %s", hydrateCode, strings.TrimSpace(tarStderr.buf.String()))
 	}
 
 	// Exec 2: Compile and run user code inside the hydrated /workspace.
 	hasStdin := len(stdin) > 0
-	runExec, err := h.cli.ContainerExecCreate(ctx, created.ID, container.ExecOptions{
+	runExec, err := h.cli.ExecCreate(ctx, created.ID, client.ExecCreateOptions{
 		User:         "1000:1000",
 		WorkingDir:   "/workspace",
 		Env:          env,
@@ -649,7 +649,7 @@ func (h *Handler) executeWorkspace(ctx context.Context, spec runtimeSpec, tarArc
 		return RunResponse{}, fmt.Errorf("create run exec: %w", err)
 	}
 
-	runResp, err := h.cli.ContainerExecAttach(ctx, runExec.ID, container.ExecAttachOptions{})
+	runResp, err := h.cli.ExecAttach(ctx, runExec.ID, client.ExecAttachOptions{})
 	if err != nil {
 		return RunResponse{}, fmt.Errorf("attach run exec: %w", err)
 	}
@@ -712,6 +712,7 @@ func hardenedHostConfig(spec runtimeSpec) *container.HostConfig {
 	return &container.HostConfig{
 		NetworkMode:    "none",
 		ReadonlyRootfs: true,
+		LogConfig:      container.LogConfig{Type: "none"},
 		CapDrop:        []string{"ALL"},
 		SecurityOpt:    []string{"no-new-privileges:true"},
 		Tmpfs: map[string]string{
@@ -732,7 +733,7 @@ func (h *Handler) waitExecExitCode(execID string) (int64, error) {
 	defer cancel()
 
 	for i := 0; i < 10; i++ {
-		inspect, err := h.cli.ContainerExecInspect(inspectCtx, execID)
+		inspect, err := h.cli.ExecInspect(inspectCtx, execID, client.ExecInspectOptions{})
 		if err != nil {
 			return -1, err
 		}
@@ -747,13 +748,13 @@ func (h *Handler) waitExecExitCode(execID string) (int64, error) {
 func (h *Handler) killContainer(id string) {
 	killCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_ = h.cli.ContainerKill(killCtx, id, "SIGKILL")
+	_, _ = h.cli.ContainerKill(killCtx, id, client.ContainerKillOptions{Signal: "SIGKILL"})
 }
 
 func (h *Handler) forceRemoveContainer(id string) {
 	cleanCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = h.cli.ContainerRemove(cleanCtx, id, container.RemoveOptions{Force: true})
+	_, _ = h.cli.ContainerRemove(cleanCtx, id, client.ContainerRemoveOptions{Force: true})
 }
 
 // [M4 MODIFIED] removed http.ResponseWriter dependency; returns typed sentinel error instead
@@ -784,6 +785,7 @@ func sanitizeRelativePath(p string) (string, bool) {
 	}
 	return cleaned, true
 }
+
 // <<< [END ADDED]
 
 type cappedBuffer struct {

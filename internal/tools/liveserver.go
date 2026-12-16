@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"fmt"
 	"mime"
 	"net"
 	"net/http"
@@ -27,9 +26,9 @@ type StopResult struct {
 }
 
 type LiveServer struct {
-	mu       sync.Mutex
-	server   *http.Server
-	listener net.Listener
+	mu     sync.Mutex
+	server *http.Server
+	root   *os.Root
 }
 
 func NewLiveServer() *LiveServer {
@@ -53,40 +52,44 @@ func (ls *LiveServer) Start(rootPath, openPath string, openExternal func(string)
 		return LiveServerResult{Success: false, Error: "Server already running for this window"}
 	}
 
-	var ln net.Listener
-	port := 3000
-	for p := 3000; p < 3100; p++ {
-		l, listenErr := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
-		if listenErr == nil {
-			ln = l
-			port = p
-			break
-		}
+	root, err := os.OpenRoot(absRoot)
+	if err != nil {
+		return LiveServerResult{Success: false, Error: err.Error()}
 	}
-	if ln == nil {
-		return LiveServerResult{Success: false, Error: "No available port found in range 3000-3099"}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		_ = root.Close()
+		return LiveServerResult{Success: false, Error: err.Error()}
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		ls.serveFile(absRoot, w, r)
-	})
-
+	host := ln.Addr().String()
 	srv := &http.Server{
-		Handler:           mux,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Host != host {
+				http.Error(w, "Invalid preview host", http.StatusForbidden)
+				return
+			}
+			if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "none" && site != "same-origin" {
+				http.Error(w, "Cross-origin preview request", http.StatusForbidden)
+				return
+			}
+			servePreviewFile(root, w, r)
+		}),
 		ReadHeaderTimeout: 10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       30 * time.Second,
 	}
 
 	ls.server = srv
-	ls.listener = ln
+	ls.root = root
 
 	go func() {
 		_ = srv.Serve(ln)
 	}()
 
 	cleanOpen := strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(openPath)), "/")
-	baseURL := fmt.Sprintf("http://localhost:%d", port)
-	targetURL := fmt.Sprintf("%s/%s", baseURL, cleanOpen)
+	baseURL := "http://" + host
+	targetURL := (&url.URL{Scheme: "http", Host: host, Path: "/" + cleanOpen}).String()
 
 	if openExternal != nil {
 		openExternal(targetURL)
@@ -102,61 +105,75 @@ func (ls *LiveServer) Start(rootPath, openPath string, openExternal func(string)
 func (ls *LiveServer) Stop() StopResult {
 	ls.mu.Lock()
 	srv := ls.server
+	root := ls.root
 	ls.server = nil
-	ls.listener = nil
+	ls.root = nil
 	ls.mu.Unlock()
 
 	if srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		_ = srv.Shutdown(ctx)
+		if err := srv.Shutdown(ctx); err != nil {
+			_ = srv.Close()
+		}
+		_ = root.Close()
 	}
 	return StopResult{Success: true}
 }
 
-func (ls *LiveServer) serveFile(absRoot string, w http.ResponseWriter, r *http.Request) {
-	reqPath := r.URL.Path
-	if unescaped, err := url.PathUnescape(reqPath); err == nil {
-		reqPath = unescaped
-	}
-	if reqPath == "" || strings.HasSuffix(reqPath, "/") {
-		reqPath += "index.html"
-	}
-
-	cleanedRel := filepath.Clean(strings.TrimPrefix(filepath.FromSlash(reqPath), string(filepath.Separator)))
-	targetPath := filepath.Join(absRoot, cleanedRel)
-
-	// Strict directory traversal containment
-	rel, err := filepath.Rel(absRoot, targetPath)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+func servePreviewFile(root *os.Root, w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	info, err := os.Stat(targetPath)
-	if err != nil {
-		http.Error(w, "Not Found", http.StatusNotFound)
-		return
+	rel := strings.TrimPrefix(r.URL.Path, "/")
+	if rel == "" || strings.HasSuffix(rel, "/") {
+		rel += "index.html"
 	}
-	if info.IsDir() {
-		targetPath = filepath.Join(targetPath, "index.html")
-		if _, err := os.Stat(targetPath); err != nil {
-			http.Error(w, "Not Found", http.StatusNotFound)
+	for _, segment := range strings.Split(rel, "/") {
+		if strings.HasPrefix(segment, ".") || strings.ContainsAny(segment, `\:`) {
+			http.NotFound(w, r)
 			return
 		}
 	}
 
-	data, err := os.ReadFile(targetPath)
+	// Reject links at every component, including links to hidden files inside the root.
+	parts := strings.Split(rel, "/")
+	for i := range parts {
+		info, err := root.Lstat(filepath.FromSlash(strings.Join(parts[:i+1], "/")))
+		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			http.NotFound(w, r)
+			return
+		}
+		if i == len(parts)-1 && info.IsDir() {
+			http.Redirect(w, r, r.URL.EscapedPath()+"/", http.StatusTemporaryRedirect)
+			return
+		}
+	}
+	name := filepath.FromSlash(rel)
+	info, err := root.Stat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	f, err := root.Open(name)
 	if err != nil {
-		http.Error(w, "Server Error", http.StatusInternalServerError)
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	info, err = f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
 		return
 	}
 
-	contentType := detectMimeType(targetPath)
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
+	w.Header().Set("Content-Type", detectMimeType(rel))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	http.ServeContent(w, r, rel, info.ModTime(), f)
 }
 
 func detectMimeType(filePath string) string {

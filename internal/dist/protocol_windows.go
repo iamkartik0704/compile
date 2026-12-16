@@ -22,6 +22,16 @@ func RegisterProtocolHandler() {
 		return
 	}
 
+	const commandKey = `Software\Classes\comiple\shell\open\command`
+	expectedCommand := fmt.Sprintf(`"%s" "%%1"`, exePath)
+	if existing, err := registry.OpenKey(registry.CURRENT_USER, commandKey, registry.QUERY_VALUE); err == nil {
+		currentCommand, _, readErr := existing.GetStringValue("")
+		_ = existing.Close()
+		if readErr != nil || !strings.EqualFold(currentCommand, expectedCommand) {
+			return
+		}
+	}
+
 	k, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Classes\comiple`, registry.SET_VALUE)
 	if err != nil {
 		return
@@ -35,8 +45,8 @@ func RegisterProtocolHandler() {
 		_ = iconKey.Close()
 	}
 
-	if cmdKey, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Classes\comiple\shell\open\command`, registry.SET_VALUE); err == nil {
-		_ = cmdKey.SetStringValue("", fmt.Sprintf(`"%s" "%%1"`, exePath))
+	if cmdKey, _, err := registry.CreateKey(registry.CURRENT_USER, commandKey, registry.SET_VALUE); err == nil {
+		_ = cmdKey.SetStringValue("", expectedCommand)
 		_ = cmdKey.Close()
 	}
 }

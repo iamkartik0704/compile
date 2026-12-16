@@ -21,17 +21,9 @@ type resolvedCommand struct {
 }
 
 func resolveNodeLSP(pkgName, scriptRelPath, fallbackBin string, extraArgs ...string) resolvedCommand {
-	// Search local node_modules from cwd and executable directory first
-	searchRoots := []string{}
-	if wd, err := os.Getwd(); err == nil {
-		searchRoots = append(searchRoots, wd)
-	}
+	// Look beside the installed editor. The working directory can be a project.
 	if exe, err := os.Executable(); err == nil {
-		searchRoots = append(searchRoots, filepath.Dir(exe))
-	}
-
-	for _, root := range searchRoots {
-		script := filepath.Join(root, "node_modules", pkgName, filepath.FromSlash(scriptRelPath))
+		script := filepath.Join(filepath.Dir(exe), "node_modules", pkgName, filepath.FromSlash(scriptRelPath))
 		if info, err := os.Stat(script); err == nil && !info.IsDir() {
 			args := append([]string{script}, extraArgs...)
 			return resolvedCommand{command: "node", args: args}
@@ -87,15 +79,13 @@ func (m *Manager) resolveServer(language string) (ServerInfo, resolvedCommand, b
 		}, rc, true
 
 	case "cpp", "c":
-		queryDriver := "--query-driver=**"
+		var queryDriver string
 		clangdBin := "clangd"
-		var macSDK string
 		if m.toolchain != nil {
 			if qd := strings.TrimSpace(m.toolchain.GetResolvedQueryDriverArg()); qd != "" {
 				queryDriver = qd
 			}
 			clangdBin = m.toolchain.ResolveClangdBinary()
-			macSDK = m.toolchain.GetMacOsSdkPath()
 		}
 		args := []string{
 			"--background-index",
@@ -104,10 +94,9 @@ func (m *Manager) resolveServer(language string) (ServerInfo, resolvedCommand, b
 			"--completion-style=detailed",
 			"--header-insertion=iwyu",
 			"--fallback-style=llvm",
-			queryDriver,
 		}
-		if runtime.GOOS == "darwin" && macSDK != "" {
-			args = append(args, "-isysroot", macSDK)
+		if queryDriver != "" {
+			args = append(args, queryDriver)
 		}
 		rc := resolvedCommand{command: clangdBin, args: args}
 		return ServerInfo{

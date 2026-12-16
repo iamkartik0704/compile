@@ -133,13 +133,7 @@ export function installWailsApiBridge() {
     closeWindow: () => WindowService.Close(),
     toggleDevTools: () => WindowService.ToggleDevTools(),
 
-    // Auto-updater & raw Electron IPC (not applicable / pending)
-    //checkForUpdates: async () => ({ updateAvailable: false }),//
     checkForUpdates: () => DistributionService.CheckForUpdates(),
-    // installUpdate: () => warnNotMigrated("installUpdate"),
-    installUpdate: () => DistributionService.InstallUpdate(),
-    //onUpdateDownloaded: noopListener("onUpdateDownloaded"),
-    //onUpdateAvailableMacos: noopListener("onUpdateAvailableMacos"),
     newWindow: async () => {
       warnNotMigrated("newWindow");
       return {
@@ -610,9 +604,7 @@ export function installWailsApiBridge() {
     startToolchainDownload: () => DistributionService.StartToolchainDownload(),
     cancelToolchainDownload: () =>
       DistributionService.CancelToolchainDownload(),
-    onUpdateDownloaded: (cb) => bindSingleEvent("update-downloaded", cb),
-    onUpdateAvailableMacos: (cb) =>
-      bindSingleEvent("update-available-macos", cb),
+    onUpdateAvailable: (cb) => bindSingleEvent("update-available", cb),
     onToolchainDownloadProgress: (cb) =>
       bindSingleEvent("toolchain-download-progress", cb),
     onToolchainDownloadError: (cb) =>

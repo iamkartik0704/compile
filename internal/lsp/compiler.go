@@ -129,13 +129,6 @@ func (t *Toolchain) DetectCppCompilers() []CompilerInfo {
 				dirs = append(dirs, matches...)
 			}
 		}
-		if wd, err := os.Getwd(); err == nil {
-			dirs = append(dirs,
-				filepath.Join(wd, "toolchains", "mingw64", "bin"),
-				filepath.Join(wd, "toolchains", "llvm-mingw", "bin"),
-				filepath.Join(wd, "resources", "llvm-win-x64", "bin"),
-			)
-		}
 		dirs = append(dirs,
 			`C:\winlibs64\mingw64\bin`,
 			`C:\MinGW\bin`,
@@ -153,11 +146,9 @@ func (t *Toolchain) DetectCppCompilers() []CompilerInfo {
 			}
 		}
 
-		if out, err := runHiddenOutput("where", "g++", "gcc", "clang", "clang++"); err == nil {
-			for _, line := range strings.Split(out, "\n") {
-				if trimmed := strings.TrimSpace(line); trimmed != "" {
-					rawPaths = append(rawPaths, trimmed)
-				}
+		for _, name := range []string{"g++", "gcc", "clang", "clang++"} {
+			if path, err := exec.LookPath(name); err == nil && filepath.IsAbs(path) {
+				rawPaths = append(rawPaths, path)
 			}
 		}
 
@@ -181,9 +172,6 @@ func (t *Toolchain) DetectCppCompilers() []CompilerInfo {
 			if matches, err := filepath.Glob(filepath.Join(t.configDir, "toolchains", "*", "llvm-mac-arm64", "bin")); err == nil {
 				dirs = append(dirs, matches...)
 			}
-		}
-		if wd, err := os.Getwd(); err == nil {
-			dirs = append(dirs, filepath.Join(wd, "resources", "llvm-mac-arm64", "bin"))
 		}
 		for _, dir := range dirs {
 			candidate := filepath.Join(dir, "clang++")
@@ -299,21 +287,26 @@ func (t *Toolchain) GetResolvedQueryDriverArg() string {
 		}
 	}
 
-	if targetDir == "" {
-		return "--query-driver=**"
+	// clangd accepts comma-separated globs. Supply only the exact compiler
+	// names supported by this toolchain and disregard paths containing glob syntax.
+	if !filepath.IsAbs(filepath.FromSlash(targetDir)) || strings.ContainsAny(targetDir, ",*?[]{}") {
+		return ""
 	}
-
-	if runtime.GOOS == "windows" && strings.Contains(targetDir, " ") {
-		winPath := filepath.FromSlash(targetDir)
-		if shortOut, err := runHiddenOutput("cmd.exe", "/c", fmt.Sprintf(`for %%I in ("%s") do @echo %%~sI`, winPath)); err == nil {
-			if short := strings.TrimSpace(shortOut); short != "" {
-				targetDir = short
-			}
+	driverNames := []string{"clang", "clang++", "gcc", "g++"}
+	var drivers []string
+	for _, name := range driverNames {
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		path := filepath.Join(filepath.FromSlash(targetDir), name)
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			drivers = append(drivers, filepath.ToSlash(path))
 		}
 	}
-
-	formatted := strings.TrimRight(filepath.ToSlash(targetDir), "/")
-	return fmt.Sprintf("--query-driver=%s/*", formatted)
+	if len(drivers) == 0 {
+		return ""
+	}
+	return "--query-driver=" + strings.Join(drivers, ",")
 }
 
 // ResolveClangdBinary finds clangd in the selected compiler dir, bundled dirs, or PATH.
@@ -337,13 +330,13 @@ func (t *Toolchain) ResolveClangdBinary() string {
 				candidates = append(candidates, matches...)
 			}
 		}
-		if wd, err := os.Getwd(); err == nil {
-			candidates = append(candidates,
-				filepath.Join(wd, "toolchains", "llvm-mingw", "bin", exeName),
-				filepath.Join(wd, "resources", "llvm-win-x64", "bin", exeName),
-			)
-		}
 		candidates = append(candidates, `C:\Program Files\LLVM\bin\clangd.exe`)
+	}
+	if runtime.GOOS == "darwin" {
+		if path, err := runHiddenOutput("xcrun", "--find", "clangd"); err == nil {
+			candidates = append(candidates, strings.TrimSpace(path))
+		}
+		candidates = append(candidates, "/opt/homebrew/opt/llvm/bin/clangd", "/usr/local/opt/llvm/bin/clangd")
 	}
 
 	for _, c := range candidates {

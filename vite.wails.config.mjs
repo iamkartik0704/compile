@@ -8,6 +8,7 @@ const rootDir = dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
   root: resolve(rootDir, 'src/renderer'),
+  envDir: rootDir,
   publicDir: resolve(rootDir, 'public'),
   resolve: {
       alias: {

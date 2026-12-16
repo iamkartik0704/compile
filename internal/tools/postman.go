@@ -27,6 +27,13 @@ type PostmanResponse struct {
 
 var postmanClient = &http.Client{
 	Timeout: 30 * time.Second,
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		initial := via[0].URL
+		if len(via) >= 10 || req.URL.Scheme != initial.Scheme || !strings.EqualFold(req.URL.Host, initial.Host) {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	},
 }
 
 func DoPostmanRequest(ctx context.Context, rawURL string, opts PostmanOptions) PostmanResponse {

@@ -2429,18 +2429,14 @@ CRITICAL RULE: If the file is empty, or you are creating a new file from scratch
     const removeListener = window.api?.onAuthCallback?.(async (urlStr) => {
       try {
         const url = new URL(urlStr)
-        const hash = url.hash
-        if (hash && hash.includes('access_token')) {
-          const hashParams = new URLSearchParams(hash.substring(1))
-          const access_token = hashParams.get('access_token')
-          const refresh_token = hashParams.get('refresh_token')
-          if (access_token && refresh_token) {
-            await supabase.auth.setSession({ access_token, refresh_token })
-          }
-        } else if (url.searchParams.get('code')) {
-          const code = url.searchParams.get('code')
-          await supabase.auth.exchangeCodeForSession(code)
+        if (url.protocol !== 'comiple:' || url.host !== 'auth-callback' ||
+            url.username || url.password || url.hash || !['', '/'].includes(url.pathname)) {
+          return
         }
+        const codes = url.searchParams.getAll('code')
+        if (codes.length !== 1 || !codes[0]) return
+        const { error } = await supabase.auth.exchangeCodeForSession(codes[0])
+        if (error) console.error('OAuth code exchange failed:', error.message)
       } catch (err) {
         console.error("Auth callback error:", err)
       }
@@ -2448,6 +2444,7 @@ CRITICAL RULE: If the file is empty, or you are creating a new file from scratch
 
     return () => {
       subscription?.unsubscribe()
+      removeListener?.()
     }
   }, [])
 
@@ -3013,11 +3010,7 @@ the new code
                     window.dispatchEvent(new CustomEvent('show-toast', { detail: { message: 'Checking for updates...', type: 'info' } }))
                     try {
                       const res = await window.api.checkForUpdates()
-                      if (res.status === 'downloading') {
-                        window.dispatchEvent(new CustomEvent('show-toast', { detail: { message: 'Downloading update in background...', type: 'info' } }))
-                      } else if (res.status === 'downloaded') {
-                        window.dispatchEvent(new CustomEvent('show-update-modal'))
-                      } else if (res.status === 'up-to-date') {
+                      if (res.status === 'up-to-date') {
                         window.dispatchEvent(new CustomEvent('show-toast', { detail: { message: 'comπle is up to date.', type: 'success' } }))
                       } else if (res.status === 'error') {
                         window.dispatchEvent(new CustomEvent('show-toast', { detail: { message: 'Update check failed: ' + res.message, type: 'error' } }))
@@ -3027,7 +3020,7 @@ the new code
                     }
                   } },
                   { type: 'separator' },
-                  { label: 'About comπle', action: () => window.open('https://ideweb-eta.vercel.app', '_blank') }
+                  { label: 'About comπle', action: () => window.api?.openUrl?.('https://ideweb-eta.vercel.app') }
                 ]
               }
             ]).map((menu) => (

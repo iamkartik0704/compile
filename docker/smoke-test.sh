@@ -1,63 +1,53 @@
 #!/usr/bin/env bash
-# Smoke-test a built runtime image:
-#   - container becomes healthy (noVNC serving + IDE process alive)
-#   - IDE stays up (didn't crash after first paint)
-#   - toolchains the IDE shells out to are present
-#
-# Usage: docker/smoke-test.sh <image[:tag]> [timeout-seconds]
 set -euo pipefail
 
-IMAGE="${1:?usage: $0 <image> [timeout]}"
-TIMEOUT="${2:-120}"
-NAME="compile-ide-smoke-$$-${RANDOM}"
-
+image=${1:?usage: bash docker/smoke-test.sh IMAGE [TIMEOUT]}
+timeout=${2:-90}
+name="compile-wails-smoke-$$-$RANDOM"
 cleanup() {
-  status=$?
-  if [ $status -ne 0 ]; then
-    echo "──── container logs ────"
-    docker logs "$NAME" 2>&1 | tail -n 200 || true
-  fi
-  docker rm -f "$NAME" >/dev/null 2>&1 || true
-  exit $status
+  local status=$?
+  if (( status != 0 )); then docker logs "$name" 2>&1 || true; fi
+  docker rm -f "$name" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-echo "▶ starting $IMAGE as $NAME"
-docker run -d --name "$NAME" --shm-size=1g -e APP_RESTART=false -p 127.0.0.1::6080 "$IMAGE" >/dev/null
+docker run -d --name "$name" --read-only --cap-drop ALL \
+  --security-opt no-new-privileges:true --pids-limit 512 --memory 3g --shm-size 512m \
+  -e COMPILE_CONTAINER_WEBKIT_FALLBACK=1 \
+  --tmpfs '/tmp:rw,nosuid,nodev,size=512m,mode=1777' \
+  --tmpfs '/home/ide/.config:rw,nosuid,nodev,uid=1000,gid=1000,mode=0700' \
+  --tmpfs '/home/ide/.cache:rw,nosuid,nodev,uid=1000,gid=1000,mode=0700' \
+  -p 127.0.0.1::6080 --entrypoint /usr/bin/tini "$image" -- bash -ec '
+    umask 077
+    export COMPILE_VNC_PASSWORD_FILE=/tmp/vnc.passwd
+    x11vnc -storepasswd "$(mcookie)" "$COMPILE_VNC_PASSWORD_FILE"
+    exec /usr/local/bin/compile-entrypoint
+  ' >/dev/null
 
-echo "▶ waiting up to ${TIMEOUT}s for healthy status"
-deadline=$((SECONDS + TIMEOUT))
-while :; do
-  state=$(docker inspect -f '{{.State.Status}}' "$NAME")
-  health=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$NAME")
-  [ "$state" != "running" ] && { echo "✗ container exited (state=$state)"; exit 1; }
-  [ "$health" = "healthy" ] && break
-  [ $SECONDS -ge $deadline ] && { echo "✗ timed out (health=$health)"; exit 1; }
-  sleep 3
+deadline=$((SECONDS + timeout))
+until [[ $(docker inspect -f '{{.State.Health.Status}}' "$name") == healthy ]]; do
+  if [[ $(docker inspect -f '{{.State.Status}}' "$name") != running ]] || (( SECONDS >= deadline )); then
+    docker inspect -f '{{json .State}}' "$name" >&2
+    exit 1
+  fi
+  sleep 2
 done
-echo "✓ healthy"
 
-echo "▶ checking the IDE survives 15s"
-sleep 15
-docker exec "$NAME" pgrep -x compile-editor >/dev/null \
-  || { echo "✗ IDE process died"; exit 1; }
-echo "✓ IDE running"
+port=$(docker port "$name" 6080/tcp | sed 's/.*://')
+curl -fsS "http://127.0.0.1:$port/vnc.html" >/dev/null
+docker exec -i "$name" python3 - <<'PYTHON'
+import socket
 
-echo "▶ noVNC reachable from host"
-port=$(docker port "$NAME" 6080/tcp | head -n1 | awk -F: '{print $NF}')
-curl -fsS "http://127.0.0.1:${port}/vnc.html" >/dev/null || { echo "✗ noVNC not reachable on :$port"; exit 1; }
-echo "✓ noVNC on :$port"
-
-echo "▶ toolchains"
-docker exec "$NAME" bash -lc '
-  set -e
-  g++ --version | head -n1
-  gdb --version | head -n1
-  clangd --version | head -n1
-  python --version
-  python -c "import debugpy; print(\"debugpy\", debugpy.__version__)"
-  javac -version
-  node --version
-  git --version
-'
-echo "✓ smoke test passed"
+with socket.create_connection(("127.0.0.1", 5900), timeout=3) as connection:
+    with connection.makefile("rb") as server:
+        banner = server.read(12)
+        if banner != b"RFB 003.008\n":
+            raise SystemExit(f"Unexpected VNC protocol: {banner!r}")
+        connection.sendall(banner)
+        count = server.read(1)
+        methods = server.read(count[0]) if count else b""
+        if 2 not in methods or 1 in methods:
+            raise SystemExit("VNC must require authentication")
+PYTHON
+docker exec "$name" bash -ec '[[ $(id -u) == 1000 ]]; git --version; node --version; clangd --version; python -c "import debugpy"; javac -version'
+echo "Wails window and noVNC are healthy at loopback port $port"

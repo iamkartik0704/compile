@@ -2,6 +2,7 @@ package wailsapp
 
 import (
 	"errors"
+	"net/url"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -45,9 +46,15 @@ func (s *WindowService) ToggleDevTools() {
 }
 
 func (s *WindowService) OpenURL(rawURL string) error {
+	target, err := url.Parse(rawURL)
+	if err != nil || target.Hostname() == "" || target.User != nil ||
+		(target.Scheme != "https" && target.Scheme != "http") {
+		return errors.New("only HTTP and HTTPS browser URLs are supported")
+	}
+
 	app := s.getApp()
 	if app == nil {
 		return errors.New("application not initialized")
 	}
-	return app.Browser.OpenURL(rawURL)
+	return app.Browser.OpenURL(target.String())
 }

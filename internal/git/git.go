@@ -44,7 +44,7 @@ func (h *Handler) Status(ctx context.Context, cwd string) StatusResult {
 		return StatusResult{Error: "Not a git repository"}
 	}
 
-	stdout, _, err := runGit(ctx, cwd, localGitTimeout, "status", "--porcelain")
+	stdout, _, err := runGit(ctx, cwd, localGitTimeout, "-c", "core.fsmonitor=false", "status", "--porcelain")
 	if err != nil {
 		return StatusResult{Error: err.Error()}
 	}

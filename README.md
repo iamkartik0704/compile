@@ -1,35 +1,95 @@
 # comπle Editor
 
-A secure Electron IDE with AI streaming.
+comπle is a Wails v3 desktop IDE with a Go backend and a React/Monaco editor. This branch builds native Windows and macOS apps, plus Linux desktop packages and a containerized desktop.
 
-## macOS Installation
+## Build from source
 
-If you are installing the application on macOS, you may encounter an "App is damaged and can't be opened" error. This is because the application is currently unsigned.
+Install Go **1.26.12**, Node.js **24 LTS**, and Git. Build the frontend before calling Go because the executable embeds `dist-wails`.
 
-To bypass this and run the application, open your Terminal and run the following command to clear the quarantine attributes:
-
-```bash
-xattr -cr /Applications/compile-editor.app
-```
-*(If you installed the app in a different location, replace `/Applications/compile-editor.app` with the correct path)*
-
-After running this command, you will be able to launch the application normally.
-
-## Run in Docker (browser-based IDE)
-
-The image runs the Linux build of comπle on a virtual display and streams it to your browser via noVNC. It ships with g++/gdb, clangd, Python 3 + debugpy, JDK 17, Node 22 and git.
-
-```bash
-# .env must contain the VITE_* values (passed as a BuildKit secret, never baked into a layer)
-docker compose up --build            # then open http://localhost:6080
-VNC_PASSWORD=changeme docker compose up -d   # password-protect the session
+```sh
+npm ci --ignore-scripts
+npm run build
+go test . ./internal/... ./cmd/...
+go vet . ./internal/... ./cmd/...
+go run .
 ```
 
-- Projects: `./workspace` on the host → `/home/ide/workspace` in the IDE
-- Settings / API keys persist in the `compile-config` volume
-- Linux packages only: `docker build --secret id=env,src=.env --target artifacts --output type=local,dest=dist .`
-- Smoke-test an image: `bash docker/smoke-test.sh compile-ide:latest`
+For accounts and settings sync, copy `.env.example` to `.env` and set your Supabase project URL and publishable client key. Vite embeds these public values in the app. Keep service-role, secret, and signing keys outside `VITE_*`. Add `comiple://auth-callback` to the Supabase project's allowed redirect URLs. OAuth uses the system browser and PKCE.
 
-## CI (Jenkins)
+### macOS
 
-`Jenkinsfile` builds the AppImage + .deb, builds and smoke-tests the IDE image, pushes it (main / tags) and publishes Linux assets to the GitHub release on `v*` tags. Needs a Linux agent labelled `docker` and the credentials `compile-env-file`, `docker-registry-creds`, `github-token` (see the header of the Jenkinsfile). Windows/macOS installers stay on GitHub Actions.
+Install Xcode or run `xcode-select --install` for Command Line Tools. Use native arm64 Go and Node on Apple Silicon, or x86_64 tools on an Intel Mac. macOS 13 is the bundle's declared minimum.
+
+```sh
+npm ci --ignore-scripts
+npm run wails:dist:mac
+open output/macos-$(go env GOARCH)/Compile.app
+```
+
+The packaging script creates `Compile.app` and a ZIP for the current architecture. The app registers the OAuth URL scheme through its bundle. Local and pull request builds are ad hoc signed. Use a signed and notarized release ZIP for distribution. Test launch, workspace editing, terminal, and browser sign-in on both architectures before publishing.
+
+For C/C++, use the system Clang and SDK from Xcode. If `xcrun --find clangd` is unavailable, install LLVM with Homebrew. For Docker runs from a Terminal-launched editor, enable Docker Desktop's default socket or export `DOCKER_HOST=unix://$HOME/.docker/run/docker.sock` if that is your local Docker Desktop socket. On Apple Silicon and Intel, pull runtime images for the local architecture.
+
+### Windows
+
+Install WebView2 Runtime, NSIS, PowerShell 7, and the Wails CLI version from `go.mod`.
+
+```powershell
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
+npm ci --ignore-scripts
+npm run wails:dist:win
+```
+
+Make the Go bin directory available on `PATH`. The installer is in `output/windows/`. Preview builds use unsigned installers. Windows and Electron installations share the `comiple://` scheme. Use the intended installation as the protocol handler when testing login.
+
+### Linux and containers
+
+On Debian 13, the native build needs `build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev` and CGO. Build the Linux packages in Docker to use the same dependencies as CI.
+
+```sh
+docker buildx build --target artifacts --output type=local,dest=output/linux .
+docker build --target runtime -t compile-wails:local .
+bash docker/smoke-test.sh compile-wails:local
+```
+
+The artifact target exports a `.deb`, a standalone-binary tarball, and the raw binary. Install the desktop package with `sudo apt install ./output/linux/compile-linux-*.deb` on a compatible Debian or Ubuntu system with GTK 4 and WebKitGTK 6. The native app uses optional toolchains on `PATH`, including `typescript-language-server`, `pyright-langserver`, and compiler/debugger tools.
+
+The noVNC desktop is single-user and binds to host loopback. Generate an x11vnc password file before starting it. These commands use a POSIX shell.
+
+```sh
+mkdir -p output
+docker run --rm -it --entrypoint x11vnc \
+  --mount "type=bind,source=$PWD/output,target=/secrets" \
+  compile-wails:local -storepasswd /secrets/vnc.passwd
+docker compose up -d --wait
+docker compose logs ide
+```
+
+Open [the local noVNC desktop](http://127.0.0.1:6080/vnc.html). Reuse the password chosen at the prompt. Classic VNC uses only the first eight characters. Keep the endpoint on loopback and use a private, trusted workspace. Compose keeps workspace and config in named volumes. The container has no host Docker socket or desktop Secret Service, so use the native installation for Docker-backed code execution and keyring features.
+
+Compose enables `COMPILE_CONTAINER_WEBKIT_FALLBACK=1` because Docker Desktop's default profile blocks WebKit's nested sandbox. The local noVNC session relies on Docker's outer isolation for the WebView. Set the variable to `0` on a runtime that supports WebKit's nested namespaces. Native Linux packages use WebKit's platform default.
+
+## GitHub Actions and releases
+
+The Wails workflow checks pull requests and branch pushes, builds the Linux packages, runs the noVNC smoke test, and builds Windows x64 and both macOS architectures. The build steps have read-only repository access. Dependabot proposes updates for npm, Go, Docker bases, and GitHub Actions.
+
+For the first public Wails release from this workflow:
+
+1. Protect `main` with the Wails policy, Linux, Windows, and both macOS checks. In repository settings, restrict `v*` tag creation and configure approvals and tag-only access for the `release-signing` and `github-release` environments. Enable immutable GitHub releases before publishing.
+2. In `release-signing`, set `COMPILE_WINDOWS_PFX_BASE64`, `COMPILE_WINDOWS_PFX_PASSWORD`, `MAC_CERTIFICATE_BASE64`, `MAC_CERTIFICATE_PASSWORD`, `MAC_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_TEAM_ID`, and `APPLE_APP_PASSWORD`. The Mac identity is the Developer ID Application identity name. Use repository variables for optional public Supabase values.
+3. Update `package.json` and its lockfile together. Use a fresh stable version such as `2.0.1` because the `v2.0.0` tag already exists. Tag a reviewed commit contained in `main`. The workflow validates the tag, signs the Windows app and installer, notarizes and staples each Mac app, then creates a GitHub draft with checksums. After testing the installers and reviewing the checksums, publish the draft.
+4. The desktop updater opens release downloads in the system browser. Retain the last known-good release and prefer a new higher-version fix if a release must be replaced.
+
+## Jenkins
+
+Create a Multibranch Pipeline for `https://github.com/iamkartik0704/compile.git` using the GitHub Branch Source and Pipeline plugins. Set the script path to `Jenkinsfile` and scan trusted branches. Set up a disposable Linux agent labeled `compile-linux-docker` with Git, Bash, curl, Docker Engine, and Buildx. Run jobs on that agent, with zero executors on the Jenkins controller. Grant Docker daemon access to the dedicated build agent and keep it away from fork builds and production credentials.
+
+The pipeline builds the same Linux image, checks that a real Wails window and noVNC start, and archives fingerprinted packages and checksums. GitHub Actions owns GitHub releases and desktop signing. Jenkins needs no signing or publishing credentials. Use Jenkins branch indexing or an approved GitHub webhook for automatic builds.
+
+## Preserve Electron and migrate
+
+The reviewed Electron baseline is `a4b680db6e04b400b1327cded10eb9bed5bbc412` (Electron 1.1.17). The current checkout has a local `legacy/electron` branch and annotated `electron-legacy-baseline` tag at that commit. Existing [v1.1.17 release downloads](https://github.com/iamkartik0704/compile/releases/tag/v1.1.17) remain available.
+
+A repository maintainer can publish the archival refs with `git push origin refs/heads/legacy/electron refs/tags/electron-legacy-baseline`. Protect the tag and keep Electron maintenance on the legacy branch if needed. Use a separate release workflow and Electron-specific tag names for new legacy builds. Give any maintained Electron installer and update feed their own identity before publishing alongside Wails.
+
+Merge the Wails migration after CI passes on all platforms and the native app passes a workspace, Git, terminal, Docker, and OAuth acceptance check. The reviewed `origin/main` is already an ancestor of Wails. Leave it active until the checks and archival refs are in place.

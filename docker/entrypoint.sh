@@ -1,73 +1,48 @@
 #!/usr/bin/env bash
-# Boots a virtual X display, VNC + noVNC, and the comπle Editor.
-# Open http://localhost:${NOVNC_PORT}/ in a browser to use the IDE.
 set -euo pipefail
 
-: "${DISPLAY:=:99}"
-: "${SCREEN_GEOMETRY:=1920x1080x24}"
-: "${NOVNC_PORT:=6080}"
-: "${VNC_PORT:=5900}"
-: "${WORKSPACE:=/home/ide/workspace}"
-: "${APP_RESTART:=true}"     # relaunch the IDE if the window is closed
-: "${EXTRA_APP_ARGS:=}"
+password_file=${COMPILE_VNC_PASSWORD_FILE:-/run/secrets/vnc_password}
+if [[ ! -s "$password_file" || ! -r "$password_file" ]]; then
+  echo 'A readable x11vnc password file is required.' >&2
+  exit 1
+fi
 
-APP=/opt/compile-editor/compile-editor
-log() { echo "[entrypoint] $*"; }
+if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+  exec dbus-run-session -- "$0" "$@"
+fi
 
+# Docker Desktop's default profile can block the WebKit subprocess namespace.
+# This opt-in uses the outer container boundary for the local desktop session.
+if [[ ${COMPILE_CONTAINER_WEBKIT_FALLBACK:-0} == 1 ]]; then
+  export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+fi
+
+umask 077
+mkdir -m 700 "$(dirname "$XAUTHORITY")"
+mkdir -p -m 1777 /tmp/.X11-unix
+touch "$XAUTHORITY"
+xauth add "$DISPLAY" . "$(mcookie)"
 cleanup() {
-  log "shutting down"
-  jobs -p | xargs -r kill 2>/dev/null || true
-}
-trap cleanup EXIT INT TERM
-
-# Stale lock from a previous unclean shutdown
-rm -f "/tmp/.X${DISPLAY#:}-lock" "/tmp/.X11-unix/X${DISPLAY#:}" 2>/dev/null || true
-
-log "starting Xvfb on ${DISPLAY} (${SCREEN_GEOMETRY})"
-Xvfb "${DISPLAY}" -screen 0 "${SCREEN_GEOMETRY}" -ac -nolisten tcp +extension RANDR &
-for _ in $(seq 1 50); do [ -e "/tmp/.X11-unix/X${DISPLAY#:}" ] && break; sleep 0.1; done
-
-# Session D-Bus silences Chromium warnings and lets libnotify work
-eval "$(dbus-launch --sh-syntax)"
-export DBUS_SESSION_BUS_ADDRESS
-
-openbox &
-
-VNC_AUTH=(-nopw)
-if [ -n "${VNC_PASSWORD:-}" ]; then
-  mkdir -p "$HOME/.vnc"
-  x11vnc -storepasswd "${VNC_PASSWORD}" "$HOME/.vnc/passwd" >/dev/null
-  VNC_AUTH=(-rfbauth "$HOME/.vnc/passwd")
-else
-  log "WARNING: VNC_PASSWORD not set — the IDE is reachable without a password"
-fi
-
-# VNC only listens on loopback; the browser reaches it through websockify.
-x11vnc -display "${DISPLAY}" -rfbport "${VNC_PORT}" -localhost -forever -shared \
-       -noxdamage -quiet "${VNC_AUTH[@]}" &
-
-log "noVNC on http://0.0.0.0:${NOVNC_PORT}/"
-websockify --web /usr/share/novnc "${NOVNC_PORT}" "localhost:${VNC_PORT}" >/dev/null 2>&1 &
-
-# --no-sandbox:          Chromium's sandbox needs privileges containers don't grant
-# --password-store=basic: no GNOME keyring here; safeStorage falls back to a
-#                         local key so API-key storage still works
-# --disable-dev-shm-usage: avoid crashes when /dev/shm is small
-APP_ARGS=(--no-sandbox --disable-gpu --disable-dev-shm-usage --password-store=basic)
-
-run_app() {
-  cd "${WORKSPACE}"
-  # shellcheck disable=SC2086
-  "${APP}" "${APP_ARGS[@]}" ${EXTRA_APP_ARGS} || true
-}
-
-if [ "${APP_RESTART}" = "true" ]; then
-  while true; do
-    log "launching comπle Editor"
-    run_app
-    log "IDE exited — restarting in 2s (set APP_RESTART=false to disable)"
-    sleep 2
+  local pid
+  for pid in $(jobs -pr); do
+    kill "$pid" 2>/dev/null || true
   done
-else
-  run_app
-fi
+  rm -f "$XAUTHORITY"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+Xvfb "$DISPLAY" -screen 0 "${SCREEN_GEOMETRY:-1440x900x24}" \
+  -auth "$XAUTHORITY" -nolisten tcp &
+for attempt in $(seq 1 50); do
+  if xdpyinfo >/dev/null 2>&1; then break; fi
+  sleep 0.1
+done
+xdpyinfo >/dev/null
+openbox &
+x11vnc -display "$DISPLAY" -auth "$XAUTHORITY" -localhost -rfbport 5900 \
+  -rfbauth "$password_file" -forever -shared -noxdamage -quiet &
+websockify --web /usr/share/novnc 6080 127.0.0.1:5900 &
+compile "$@" &
+wait -n

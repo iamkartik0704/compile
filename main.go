@@ -3,19 +3,21 @@ package main
 import (
 	"embed"
 	iofs "io/fs"
-	"strings"
 	"log"
+	"net/url"
 
+	"compile-sidecar/internal/dist"
 	"compile-sidecar/internal/fs"
 	"compile-sidecar/internal/keyring"
-	"compile-sidecar/internal/dist"
 	"compile-sidecar/internal/wailsapp"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed all:dist-wails
 var assets embed.FS
+
 func main() {
 	dist.RegisterProtocolHandler()
 	distFS, err := iofs.Sub(assets, "dist-wails")
@@ -53,9 +55,22 @@ func main() {
 	distSvc := wailsapp.NewDistributionService(keyringStore.ConfigDir(), func() *application.App { return app })
 	dapSvc := wailsapp.NewDAPService(keyringStore.ConfigDir(), func() *application.App { return app })
 
+	forwardAuthCallback := func(rawURL string) bool {
+		u, err := url.Parse(rawURL)
+		if err != nil || u.Scheme != "comiple" || u.Host != "auth-callback" ||
+			u.User != nil || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+			return false
+		}
+		if codes := u.Query()["code"]; len(codes) != 1 || codes[0] == "" {
+			return false
+		}
+		app.Event.Emit("auth-callback", rawURL)
+		return true
+	}
+
 	app = application.New(application.Options{
 		// Name:        "comπle Editor",
-		Name:  "com\u03c0le Editor",
+		Name:        "com\u03c0le Editor",
 		Description: "A hardened AI-powered code editor",
 		Services: []application.Service{
 			application.NewService(fsSvc),
@@ -75,33 +90,24 @@ func main() {
 			Handler: application.AssetFileServerFS(distFS),
 		},
 		SingleInstance: &application.SingleInstanceOptions{
-       UniqueID: "com.compile.editor",
-       OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
-           if mainWindow != nil {
-               mainWindow.UnMinimise()
-               mainWindow.Focus()
-           }
-           for _, arg := range data.Args {
-               if strings.HasPrefix(arg, "comiple://") && app != nil {
-                   app.Event.Emit("auth-callback", arg)
-                   break
-               }
-           }
-       },
-   },
+			UniqueID: "com.compile.editor",
+			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
+				if mainWindow != nil {
+					mainWindow.UnMinimise()
+					mainWindow.Focus()
+				}
+				for _, arg := range data.Args {
+					if app != nil && forwardAuthCallback(arg) {
+						break
+					}
+				}
+			},
+		},
 	})
 
-	// mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
-	// 	// Title:            "comπle Editor",
-	// 	Title: "com\u03c0le Editor",
-	// 	Width:            1400,
-	// 	Height:           900,
-	// 	MinWidth:         900,
-	// 	MinHeight:        600,
-	// 	Frameless:        true, // [M4 ADDED] hides the native OS titlebar so only your custom header shows
-	// 	BackgroundColour: application.NewRGB(17, 17, 17),
-	// 	URL:              "/",
-	// })
+	app.Event.OnApplicationEvent(events.Common.ApplicationLaunchedWithUrl, func(event *application.ApplicationEvent) {
+		forwardAuthCallback(event.Context().URL())
+	})
 
 	mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "com\u03c0le Editor",
@@ -115,7 +121,7 @@ func main() {
 	})
 	mainWindow.Center()
 	mainWindow.Maximise()
-	
+
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}

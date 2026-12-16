@@ -2,10 +2,10 @@ package ai
 
 import (
 	"context"
-	"encoding/json"
 	"crypto/tls"
-	"net"
+	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -74,7 +74,8 @@ func NewClient(
 	onChunk func(eventName, chunk string),
 	onModelResolved func(model string),
 ) *Client {
-	metaClient := &http.Client{Timeout: 15 * time.Second}
+	stopRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	metaClient := &http.Client{Timeout: 15 * time.Second, CheckRedirect: stopRedirect}
 	// No total timeout on streamClient so long code responses aren't cut off mid-stream; ctx handles cancellation.
 	streamTransport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
@@ -90,7 +91,7 @@ func NewClient(
 		ForceAttemptHTTP2: false,
 		TLSNextProto:      make(map[string]func(authority string, c *tls.Conn) http.RoundTripper),
 	}
-	streamClient := &http.Client{Transport: streamTransport}
+	streamClient := &http.Client{Transport: streamTransport, CheckRedirect: stopRedirect}
 
 	return &Client{
 		store:           store,
@@ -128,6 +129,7 @@ func (c *Client) ResolveAutoMode(prompt string) string {
 	}
 	return ideal
 }
+
 //////
 
 // func (c *Client) SendPrompt(ctx context.Context, prompt string, cfg PromptConfig) PromptResult {
@@ -299,6 +301,7 @@ func (c *Client) StreamDebugger(ctx context.Context, prompt string, cfg PromptCo
 	}
 	return DebuggerResult{Success: true}
 }
+
 /////
 
 func (c *Client) ListProviderModels(ctx context.Context, provider string, forceRefresh bool) ([]ProviderModel, error) {
@@ -345,7 +348,7 @@ func (c *Client) routeToProvider(ctx context.Context, modelID, prompt string, cf
 
 	resolvedModel := modelID
 	err := c.executeStream(ctx, entry, apiKey, prompt, cfg.Images, emit)
-	
+
 	// Layer 3: Auto-Heal on HTTP 404 / 410 / deprecated model errors
 	if err != nil && isModelRetiredError(err) && apiKey != "" {
 		if healed, ok := c.registry.AutoHeal(ctx, modelID, entry); ok {
@@ -360,7 +363,6 @@ func (c *Client) routeToProvider(ctx context.Context, modelID, prompt string, cf
 	}
 	return resolvedModel, nil
 }
-
 
 // func (c *Client) routeToProvider(ctx context.Context, modelID, prompt string, cfg PromptConfig, emit func(string)) error {
 // 	entry, ok := c.registry.Resolve(modelID, cfg.Provider, cfg.CustomConfig)

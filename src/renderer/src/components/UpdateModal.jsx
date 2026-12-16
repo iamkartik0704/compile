@@ -1,68 +1,25 @@
 import React, { useState, useEffect } from 'react'
 
 const UpdateModal = () => {
-  const [show, setShow] = useState(false)
-  const [updateInfo, setUpdateInfo] = useState(null)
-  const [isMacosManual, setIsMacosManual] = useState(false)
-  const [macosUrl, setMacosUrl] = useState('')
+  const [updateURL, setUpdateURL] = useState('')
 
   useEffect(() => {
-    // Check if an update is already downloaded on startup
-    if (window.api && window.api.checkForUpdates) {
-      window.api.checkForUpdates().then(res => {
-        if (res.status === 'downloaded') {
-          setIsMacosManual(false)
-          setShow(true)
-        }
-      }).catch(() => {})
-    }
-
-    // Listen for downloaded updates (Windows/Linux)
-    if (window.api && window.api.onUpdateDownloaded) {
-      window.api.onUpdateDownloaded((info) => {
-        setUpdateInfo(info)
-        setIsMacosManual(false)
-        setShow(true)
-      })
-    }
-
-    // Listen for available manual updates (macOS)
-    if (window.api && window.api.onUpdateAvailableMacos) {
-      window.api.onUpdateAvailableMacos((url) => {
-        setMacosUrl(url)
-        setIsMacosManual(true)
-        setShow(true)
-      })
-    }
-    
-    // Custom event to manually trigger the modal if it's already downloaded
-    const handleShowUpdateModal = () => {
-      setShow(true)
-    }
-    window.addEventListener('show-update-modal', handleShowUpdateModal)
-
-    return () => {
-      window.removeEventListener('show-update-modal', handleShowUpdateModal)
-    }
+    const unsubscribe = window.api?.onUpdateAvailable?.(setUpdateURL)
+    window.api?.checkForUpdates?.().catch(() => {})
+    return unsubscribe
   }, [])
 
-  if (!show) return null
+  if (!updateURL) return null
 
-  const handleRestart = () => {
-    if (window.api && window.api.installUpdate) {
-      window.api.installUpdate()
+  const handleDownload = async () => {
+    try {
+      await window.api.openUrl(updateURL)
+      setUpdateURL('')
+    } catch {
+      window.dispatchEvent(new CustomEvent('show-toast', {
+        detail: { message: 'Could not open the release in your browser.', type: 'error' }
+      }))
     }
-  }
-
-  const handleDownload = () => {
-    if (window.api && window.api.openUrl) {
-      window.api.openUrl(macosUrl)
-    }
-    setShow(false)
-  }
-
-  const handleLater = () => {
-    setShow(false)
   }
 
   return (
@@ -76,26 +33,15 @@ const UpdateModal = () => {
           </svg>
         </div>
         
-        <h2 style={titleStyle}>
-          {isMacosManual ? 'Update Available' : 'Update Ready to Install'}
-        </h2>
-        
+        <h2 style={titleStyle}>Update Available</h2>
         <p style={messageStyle}>
-          {isMacosManual 
-            ? `A new version of comπle Editor is available on GitHub. Would you like to download it now?`
-            : `A new version of comπle Editor ${updateInfo?.version ? `(v${updateInfo.version}) ` : ''}has been downloaded in the background. Restart the application to apply the updates.`}
+          A new version of comπle Editor is available on GitHub.
         </p>
-
-        {updateInfo?.releaseNotes && (
-          <div style={{ textAlign: 'left', background: 'var(--bg-input)', padding: '12px', borderRadius: '6px', marginBottom: '20px', width: '100%', maxHeight: '120px', overflowY: 'auto', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-            <div dangerouslySetInnerHTML={{ __html: updateInfo.releaseNotes }} />
-          </div>
-        )}
 
         <div style={buttonContainerStyle}>
           <button 
             style={secondaryButtonStyle} 
-            onClick={handleLater}
+            onClick={() => setUpdateURL('')}
             onMouseOver={(e) => e.currentTarget.style.backgroundColor = 'var(--bg-hover, #2a2a2a)'}
             onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
           >
@@ -103,11 +49,11 @@ const UpdateModal = () => {
           </button>
           <button 
             style={primaryButtonStyle} 
-            onClick={isMacosManual ? handleDownload : handleRestart}
+            onClick={handleDownload}
             onMouseOver={(e) => e.currentTarget.style.filter = 'brightness(1.1)'}
             onMouseOut={(e) => e.currentTarget.style.filter = 'brightness(1)'}
           >
-            {isMacosManual ? 'Download Now' : 'Restart & Update'}
+            Open Release Download
           </button>
         </div>
       </div>

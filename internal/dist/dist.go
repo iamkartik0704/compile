@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -46,10 +47,6 @@ type DownloadResult struct {
 	Path    string `json:"path,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
-type UpdateInfo struct {
-	Version      string `json:"version"`
-	ReleaseNotes string `json:"releaseNotes,omitempty"`
-}
 type UpdateCheckResult struct {
 	Status  string `json:"status"`
 	Version string `json:"version,omitempty"`
@@ -63,10 +60,9 @@ type releaseAsset struct {
 }
 
 type Callbacks struct {
-	OnProgress         func(ProgressEvent)
-	OnError            func(string)
-	OnUpdateAvailable  func(url string)
-	OnUpdateDownloaded func(UpdateInfo)
+	OnProgress        func(ProgressEvent)
+	OnError           func(string)
+	OnUpdateAvailable func(url string)
 }
 
 type Manager struct {
@@ -76,11 +72,6 @@ type Manager struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	active bool
-
-	updateMu            sync.Mutex
-	updateDownloading   bool
-	downloadedInstaller string
-	downloadedVersion   string
 }
 
 func NewManager(configDir string, cb Callbacks) *Manager {
@@ -89,125 +80,54 @@ func NewManager(configDir string, cb Callbacks) *Manager {
 
 func (m *Manager) GetAppVersion() string { return AppVersion }
 
-// func (m *Manager) CheckForUpdates(ctx context.Context) UpdateCheckResult {
-// 	if os.Getenv("COMPILE_DISABLE_AUTO_UPDATE") == "1" {
-// 		return UpdateCheckResult{Status: "up-to-date"}
-// 	}
-// 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ReleasesAPI, nil)
-// 	if err != nil {
-// 		return UpdateCheckResult{Status: "error", Message: err.Error()}
-// 	}
-// 	req.Header.Set("User-Agent", "compile-editor/"+AppVersion)
-
-// 	client := &http.Client{Timeout: 10 * time.Second}
-// 	resp, err := client.Do(req)
-// 	if err != nil {
-// 		return UpdateCheckResult{Status: "error", Message: err.Error()}
-// 	}
-// 	defer resp.Body.Close()
-
-// 	var rel struct {
-// 		TagName string `json:"tag_name"`
-// 		HTMLURL string `json:"html_url"`
-// 	}
-// 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-// 		return UpdateCheckResult{Status: "error", Message: err.Error()}
-// 	}
-// 	latest := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
-// 	if latest != "" && latest != AppVersion {
-// 		if m.cb.OnUpdateAvailable != nil && rel.HTMLURL != "" {
-// 			m.cb.OnUpdateAvailable(rel.HTMLURL)
-// 		}
-// 		return UpdateCheckResult{Status: "available", Version: latest, URL: rel.HTMLURL}
-// 	}
-// 	return UpdateCheckResult{Status: "up-to-date", Version: AppVersion}
-// }
 func (m *Manager) CheckForUpdates(ctx context.Context) UpdateCheckResult {
 	if os.Getenv("COMPILE_DISABLE_AUTO_UPDATE") == "1" {
-		return UpdateCheckResult{Status: "up-to-date"}
+		return UpdateCheckResult{Status: "up-to-date", Version: AppVersion}
 	}
-
-	m.updateMu.Lock()
-	if m.downloadedInstaller != "" {
-		if _, err := os.Stat(m.downloadedInstaller); err == nil {
-			ver := m.downloadedVersion
-			m.updateMu.Unlock()
-			return UpdateCheckResult{Status: "downloaded", Version: ver}
-		}
-		m.downloadedInstaller = ""
-	}
-	if m.updateDownloading {
-		m.updateMu.Unlock()
-		return UpdateCheckResult{Status: "downloading"}
-	}
-	m.updateMu.Unlock()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ReleasesAPI, nil)
 	if err != nil {
 		return UpdateCheckResult{Status: "error", Message: err.Error()}
 	}
 	req.Header.Set("User-Agent", "compile-editor/"+AppVersion)
-
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		return UpdateCheckResult{Status: "error", Message: err.Error()}
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return UpdateCheckResult{Status: "error", Message: fmt.Sprintf("release lookup: HTTP %d", resp.StatusCode)}
+	}
 
 	var rel struct {
-		TagName string         `json:"tag_name"`
-		HTMLURL string         `json:"html_url"`
-		Body    string         `json:"body"`
-		Assets  []releaseAsset `json:"assets"`
+		TagName    string         `json:"tag_name"`
+		Draft      bool           `json:"draft"`
+		Prerelease bool           `json:"prerelease"`
+		Assets     []releaseAsset `json:"assets"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&rel); err != nil {
 		return UpdateCheckResult{Status: "error", Message: err.Error()}
 	}
-
-	// latest := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
-	// if latest == "" || latest == AppVersion {
-	// 	return UpdateCheckResult{Status: "up-to-date", Version: AppVersion}
-	// }
-	latest := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
-	if latest == "" || !isNewerVersion(latest, AppVersion) {
-		_ = os.RemoveAll(filepath.Join(m.configDir, "updates"))
+	latest := strings.TrimPrefix(rel.TagName, "v")
+	if !stableReleaseTag.MatchString(rel.TagName) || rel.Draft || rel.Prerelease || !isNewerVersion(latest, AppVersion) {
 		return UpdateCheckResult{Status: "up-to-date", Version: AppVersion}
 	}
 
-	// On Windows, download the NSIS setup .exe in the background for 1-click "Restart & Update"
-	if runtime.GOOS == "windows" {
-		var assetName, assetURL string
-		for _, a := range rel.Assets {
-			lower := strings.ToLower(a.Name)
-			if strings.HasSuffix(lower, ".exe") {
-				if assetURL == "" || strings.Contains(lower, "setup") {
-					assetName = a.Name
-					assetURL = a.BrowserDownloadURL
-				}
-			}
-		}
-		if assetURL != "" {
-			m.updateMu.Lock()
-			m.updateDownloading = true
-			m.updateMu.Unlock()
-			go m.downloadWindowsUpdate(latest, rel.Body, assetName, assetURL)
-			return UpdateCheckResult{Status: "downloading", Version: latest}
-		}
-	}
-
-	updateURL := rel.HTMLURL
+	releaseBase := "https://github.com/iamkartik0704/compile/releases/"
+	updateURL := releaseBase + "tag/" + rel.TagName
 	if runtime.GOOS == "linux" {
-		if assetURL := selectLinuxReleaseAsset(rel.Assets); assetURL != "" {
+		if assetURL := selectLinuxReleaseAsset(rel.Assets); strings.HasPrefix(assetURL, releaseBase+"download/"+rel.TagName+"/") {
 			updateURL = assetURL
 		}
 	}
-
-	if m.cb.OnUpdateAvailable != nil && updateURL != "" {
+	if m.cb.OnUpdateAvailable != nil {
 		m.cb.OnUpdateAvailable(updateURL)
 	}
 	return UpdateCheckResult{Status: "available", Version: latest, URL: updateURL}
 }
+
+var stableReleaseTag = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
 func selectLinuxReleaseAsset(assets []releaseAsset) string {
 	for _, extension := range []string{".deb", ".tar.gz"} {
@@ -219,83 +139,6 @@ func selectLinuxReleaseAsset(assets []releaseAsset) string {
 		}
 	}
 	return ""
-}
-
-
-func (m *Manager) downloadWindowsUpdate(version, notes, assetName, downloadURL string) {
-	defer func() {
-		m.updateMu.Lock()
-		m.updateDownloading = false
-		m.updateMu.Unlock()
-	}()
-
-	updatesDir := filepath.Join(m.configDir, "updates")
-	if err := os.MkdirAll(updatesDir, 0o755); err != nil {
-		return
-	}
-	destPath := filepath.Join(updatesDir, filepath.Base(assetName))
-	partPath := destPath + ".part"
-
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, downloadURL, nil)
-	if err != nil {
-		return
-	}
-	req.Header.Set("User-Agent", "compile-editor/"+AppVersion)
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return
-	}
-
-	out, err := os.Create(partPath)
-	if err != nil {
-		return
-	}
-	if _, err := io.Copy(out, resp.Body); err != nil {
-		out.Close()
-		_ = os.Remove(partPath)
-		return
-	}
-	out.Close()
-
-	_ = os.Remove(destPath)
-	if err := os.Rename(partPath, destPath); err != nil {
-		_ = os.Remove(partPath)
-		return
-	}
-
-	m.updateMu.Lock()
-	m.downloadedInstaller = destPath
-	m.downloadedVersion = version
-	m.updateMu.Unlock()
-
-	if m.cb.OnUpdateDownloaded != nil {
-		m.cb.OnUpdateDownloaded(UpdateInfo{Version: version, ReleaseNotes: notes})
-	}
-}
-
-func (m *Manager) InstallUpdate(quit func()) bool {
-	m.updateMu.Lock()
-	installer := m.downloadedInstaller
-	m.updateMu.Unlock()
-
-	if installer == "" {
-		return false
-	}
-	if _, err := os.Stat(installer); err != nil {
-		return false
-	}
-	if err := exec.Command(installer).Start(); err != nil {
-		return false
-	}
-	if quit != nil {
-		quit()
-	}
-	return true
 }
 
 // ResolveWorkspaceArg inspects CLI args (e.g. os.Args[1:]) and returns the
@@ -322,7 +165,6 @@ func ResolveWorkspaceArg(args []string) string {
 	return ""
 }
 
-
 func (m *Manager) CancelToolchainDownload() DownloadResult {
 	m.mu.Lock()
 	if m.cancel != nil {
@@ -343,6 +185,9 @@ func (m *Manager) StartToolchainDownload() DownloadResult {
 			FolderName: "llvm-win-x64",
 		}
 	case "darwin":
+		if runtime.GOARCH != "arm64" {
+			return DownloadResult{Success: false, Error: "Install Xcode Command Line Tools on Intel macOS."}
+		}
 		target = ToolchainTarget{
 			URL:        "https://github.com/iamkartik0704/compile/releases/download/v1.1.17/llvm-mac-arm64-pruned.tar.xz",
 			HashURL:    "https://github.com/iamkartik0704/compile/releases/download/v1.1.17/llvm-mac-arm64-pruned.sha256",
@@ -359,7 +204,7 @@ func (m *Manager) StartToolchainDownload() DownloadResult {
 		m.mu.Unlock()
 		return DownloadResult{Success: false, Error: "Download already in progress"}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	m.active = true
 	m.cancel = cancel
 	m.mu.Unlock()
@@ -383,17 +228,31 @@ func (m *Manager) StartToolchainDownload() DownloadResult {
 		return DownloadResult{Success: false, Error: err.Error()}
 	}
 
-	archivePath := filepath.Join(root, filepath.Base(target.URL))
-	defer os.Remove(archivePath)
+	staging, err := os.MkdirTemp(root, ".download-")
+	if err != nil {
+		m.emitError(err.Error())
+		return DownloadResult{Success: false, Error: err.Error()}
+	}
+	defer os.RemoveAll(staging)
+	archivePath := filepath.Join(staging, filepath.Base(target.URL))
 
-	// 1. Fetch expected SHA-256 (best-effort)
-	expectedHash := ""
 	m.emitProgress(ProgressEvent{Stage: "fetching-hash", Progress: 0})
-	if hashStr, err := fetchText(ctx, target.HashURL); err == nil {
-		fields := strings.Fields(hashStr)
-		if len(fields) > 0 {
-			expectedHash = strings.ToLower(fields[0])
-		}
+	hashText, err := fetchText(ctx, target.HashURL)
+	if err != nil {
+		m.emitError(err.Error())
+		return DownloadResult{Success: false, Error: err.Error()}
+	}
+	fields := strings.Fields(hashText)
+	if len(fields) == 0 || len(fields[0]) != sha256.Size*2 {
+		const msg = "Toolchain checksum is missing or invalid"
+		m.emitError(msg)
+		return DownloadResult{Success: false, Error: msg}
+	}
+	expectedHash := strings.ToLower(fields[0])
+	if _, err := hex.DecodeString(expectedHash); err != nil {
+		const msg = "Toolchain checksum is invalid"
+		m.emitError(msg)
+		return DownloadResult{Success: false, Error: msg}
 	}
 
 	// 2. Download with up to 2 attempts
@@ -401,11 +260,11 @@ func (m *Manager) StartToolchainDownload() DownloadResult {
 	for attempt := 1; attempt <= 2; attempt++ {
 		m.emitProgress(ProgressEvent{Stage: "downloading", Progress: 0, Attempt: attempt})
 		dlErr = m.downloadFile(ctx, target.URL, archivePath)
-		if dlErr == nil && expectedHash != "" {
+		if dlErr == nil {
 			m.emitProgress(ProgressEvent{Stage: "verifying", Progress: 100})
 			dlErr = verifySHA256(archivePath, expectedHash)
 		}
-		if dlErr == nil || errors.Is(dlErr, context.Canceled) {
+		if dlErr == nil || ctx.Err() != nil {
 			break
 		}
 		_ = os.Remove(archivePath)
@@ -422,8 +281,7 @@ func (m *Manager) StartToolchainDownload() DownloadResult {
 
 	// 3. Extract
 	m.emitProgress(ProgressEvent{Stage: "extracting", Progress: 0})
-	tmpDir := finalDir + "_temp"
-	_ = os.RemoveAll(tmpDir)
+	tmpDir := filepath.Join(staging, "unpacked")
 	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
 		m.emitError(err.Error())
 		return DownloadResult{Success: false, Error: err.Error()}
@@ -441,12 +299,20 @@ func (m *Manager) StartToolchainDownload() DownloadResult {
 		return DownloadResult{Success: false, Error: extErr.Error()}
 	}
 
-	entries, _ := os.ReadDir(tmpDir)
-	if len(entries) == 1 && entries[0].IsDir() {
-		_ = os.Rename(filepath.Join(tmpDir, entries[0].Name()), finalDir)
-		_ = os.RemoveAll(tmpDir)
-	} else {
-		_ = os.Rename(tmpDir, finalDir)
+	entries, err := os.ReadDir(tmpDir)
+	if err == nil && len(entries) == 0 {
+		err = errors.New("toolchain archive is empty")
+	}
+	if err == nil {
+		sourceDir := tmpDir
+		if len(entries) == 1 && entries[0].IsDir() {
+			sourceDir = filepath.Join(tmpDir, entries[0].Name())
+		}
+		err = os.Rename(sourceDir, finalDir)
+	}
+	if err != nil {
+		m.emitError(err.Error())
+		return DownloadResult{Success: false, Error: err.Error()}
 	}
 
 	m.emitProgress(ProgressEvent{Stage: "complete", Progress: 100})
@@ -480,6 +346,9 @@ func (m *Manager) downloadFile(ctx context.Context, url, dest string) error {
 	for {
 		n, rErr := resp.Body.Read(buf)
 		if n > 0 {
+			if downloaded+int64(n) > 1<<30 {
+				return errors.New("toolchain archive exceeds 1 GiB")
+			}
 			if _, wErr := out.Write(buf[:n]); wErr != nil {
 				return wErr
 			}
@@ -542,29 +411,41 @@ func extractZip(src, dest string) error {
 		return err
 	}
 	defer r.Close()
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	var remaining uint64 = 3 << 30
 	for _, f := range r.File {
-		target := filepath.Join(dest, f.Name)
-		if !strings.HasPrefix(filepath.Clean(target), filepath.Clean(dest)+string(os.PathSeparator)) {
-			continue
+		name, err := filepath.Localize(strings.TrimSuffix(f.Name, "/"))
+		if err != nil || name == "." {
+			return fmt.Errorf("invalid archive path %q", f.Name)
 		}
 		if f.FileInfo().IsDir() {
-			_ = os.MkdirAll(target, 0o755)
+			if err := root.MkdirAll(name, 0o755); err != nil {
+				return err
+			}
 			continue
 		}
-		_ = os.MkdirAll(filepath.Dir(target), 0o755)
+		if !f.Mode().IsRegular() || f.UncompressedSize64 > remaining {
+			return fmt.Errorf("unsupported archive entry %q", f.Name)
+		}
+		remaining -= f.UncompressedSize64
+		if err := root.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			return err
+		}
 		rc, err := f.Open()
 		if err != nil {
 			return err
 		}
-		out, err := os.Create(target)
+		out, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if err != nil {
 			rc.Close()
 			return err
 		}
-		_, err = io.Copy(out, rc)
-		out.Close()
-		rc.Close()
-		if err != nil {
+		_, copyErr := io.Copy(out, rc)
+		if err := errors.Join(copyErr, out.Close(), rc.Close()); err != nil {
 			return err
 		}
 	}
@@ -582,7 +463,6 @@ func (m *Manager) emitError(msg string) {
 		m.cb.OnError(msg)
 	}
 }
-
 
 // isNewerVersion returns true only when latest > current (e.g. "2.0.1" > "2.0.0").
 func isNewerVersion(latest, current string) bool {

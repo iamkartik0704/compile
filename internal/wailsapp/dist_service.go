@@ -10,7 +10,6 @@ import (
 
 type DistributionService struct {
 	manager *dist.Manager
-	getApp  func() *application.App
 }
 
 func NewDistributionService(configDir string, getApp func() *application.App) *DistributionService {
@@ -27,19 +26,13 @@ func NewDistributionService(configDir string, getApp func() *application.App) *D
 		},
 		OnUpdateAvailable: func(url string) {
 			if app := getApp(); app != nil {
-				app.Event.Emit("update-available-macos", url)
-			}
-		},
-		OnUpdateDownloaded: func(info dist.UpdateInfo) {
-			if app := getApp(); app != nil {
-				app.Event.Emit("update-downloaded", info)
+				app.Event.Emit("update-available", url)
 			}
 		},
 	})
 
 	return &DistributionService{
 		manager: mgr,
-		getApp:  getApp,
 	}
 }
 
@@ -68,10 +61,6 @@ func (s *DistributionService) GetStartupWorkspace() string {
 	return dist.ResolveWorkspaceArg(os.Args[1:])
 }
 
-func (s *DistributionService) InstallUpdate() bool {
-	return s.manager.InstallUpdate(func() {
-		if app := s.getApp(); app != nil {
-			app.Quit()
-		}
-	})
-}
+// InstallUpdate preserves the existing binding for desktop clients. Download
+// and installation now run through the browser and the OS package flow.
+func (s *DistributionService) InstallUpdate() bool { return false }

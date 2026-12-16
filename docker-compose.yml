@@ -1,33 +1,36 @@
-# Run the IDE in your browser:
-#   docker compose up --build        →  open http://localhost:6080
-#
-# Your projects live in ./workspace (bind mount); IDE settings/API keys
-# persist in the named volume "compile-config".
 services:
   ide:
     build:
       context: .
       target: runtime
-      secrets:
-        - env
-    image: ${IMAGE_NAME:-compile-ide}:${IMAGE_TAG:-latest}
-    container_name: compile-ide
-    ports:
-      - "127.0.0.1:${NOVNC_PORT:-6080}:6080"   # loopback only — put a reverse proxy in front to expose it
+      args:
+        SUPABASE_PUBLIC_URL: ${VITE_SUPABASE_URL:-}
+        SUPABASE_PUBLISHABLE_VALUE: ${VITE_SUPABASE_ANON_KEY:-}
+    image: ${COMPILE_IMAGE:-compile-wails:local}
     environment:
-      VNC_PASSWORD: ${VNC_PASSWORD:-}
-      SCREEN_GEOMETRY: ${SCREEN_GEOMETRY:-1920x1080x24}
-      APP_RESTART: "true"
+      COMPILE_CONTAINER_WEBKIT_FALLBACK: ${COMPILE_CONTAINER_WEBKIT_FALLBACK:-1}
+    ports:
+      - "127.0.0.1:${NOVNC_PORT:-6080}:6080"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    pids_limit: 512
+    mem_limit: 3g
+    shm_size: 512m
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m,mode=1777
+      - /home/ide/.cache:rw,nosuid,nodev,size=512m,uid=1000,gid=1000,mode=0700
     volumes:
-      - ./workspace:/home/ide/workspace
-      - compile-config:/home/ide/.config
-    shm_size: "2gb"          # Chromium needs a large /dev/shm
-    init: false              # tini is already the entrypoint
-    restart: unless-stopped
+      - workspace:/home/ide/workspace
+      - config:/home/ide/.config
+    secrets:
+      - vnc_password
 
 secrets:
-  env:
-    file: ./.env
-
+  vnc_password:
+    file: ${COMPILE_VNC_PASSWORD_FILE:-./output/vnc.passwd}
 volumes:
-  compile-config:
+  workspace:
+  config:
