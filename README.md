@@ -35,7 +35,8 @@ For C/C++, use the system Clang and SDK from Xcode. If `xcrun --find clangd` is 
 Install WebView2 Runtime, NSIS, PowerShell 7, and the Wails CLI version from `go.mod`.
 
 ```powershell
-go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
+$wailsVersion = go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3
+go install "github.com/wailsapp/wails/v3/cmd/wails3@$wailsVersion"
 npm ci --ignore-scripts
 npm run wails:dist:win
 ```

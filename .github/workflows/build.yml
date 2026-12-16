@@ -18,7 +18,6 @@ concurrency:
 env:
   NODE_VERSION: '26'
   GOTOOLCHAIN: local
-  WAILS_CLI_VERSION: v3.0.0
   GOVULNCHECK_VERSION: v1.11.0
 
 jobs:
@@ -115,7 +114,8 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          go install "github.com/wailsapp/wails/v3/cmd/wails3@$env:WAILS_CLI_VERSION"
+          $wailsVersion = go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@$wailsVersion"
           go env GOPATH | ForEach-Object { (Join-Path $_ 'bin') | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
           if (!(Test-Path (Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'))) {
             choco install nsis --yes --no-progress
