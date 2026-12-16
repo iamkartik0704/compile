@@ -1,0 +1,36 @@
+services:
+  ide:
+    build:
+      context: .
+      target: runtime
+      args:
+        SUPABASE_PUBLIC_URL: ${VITE_SUPABASE_URL:-}
+        SUPABASE_PUBLISHABLE_VALUE: ${VITE_SUPABASE_ANON_KEY:-}
+    image: ${COMPILE_IMAGE:-compile-wails:local}
+    environment:
+      COMPILE_CONTAINER_WEBKIT_FALLBACK: ${COMPILE_CONTAINER_WEBKIT_FALLBACK:-1}
+    ports:
+      - "127.0.0.1:${NOVNC_PORT:-6080}:6080"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    pids_limit: 512
+    mem_limit: 3g
+    shm_size: 512m
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m,mode=1777
+      - /home/ide/.cache:rw,nosuid,nodev,size=512m,uid=1000,gid=1000,mode=0700
+    volumes:
+      - workspace:/home/ide/workspace
+      - config:/home/ide/.config
+    secrets:
+      - vnc_password
+
+secrets:
+  vnc_password:
+    file: ${COMPILE_VNC_PASSWORD_FILE:-./output/vnc.passwd}
+volumes:
+  workspace:
+  config:

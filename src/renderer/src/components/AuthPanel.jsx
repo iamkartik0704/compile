@@ -22,8 +22,7 @@ export function AuthPanel({ width }) {
       })
       if (error) throw error
       
-      // Since we are in Electron, we MUST open the external system browser 
-      // otherwise Google will block the embedded WebContents view.
+      // OAuth providers require the system browser.
       if (data?.url && window.api?.openUrl) {
         await window.api.openUrl(data.url)
       }

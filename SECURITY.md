@@ -1,21 +1,17 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## Supported line
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Security fixes target the current Wails release line. The Electron baseline is preserved for source and release history. Any future maintenance release from the Electron line should have its own update channel.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Report a vulnerability
 
-## Reporting a Vulnerability
+Use [GitHub private vulnerability reporting](https://github.com/iamkartik0704/compile/security/advisories/new) when the repository makes it available. Include the tag or commit, operating system, affected feature, expected impact, and relevant logs with credentials removed. Contact the maintainer privately if private reporting is unavailable.
 
-Use this section to tell people how to report a vulnerability.
+## Desktop and release boundaries
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+The IDE supports terminals, debuggers, Git operations, and other tools that run with the current user's permissions. Open trusted projects in the native editor. The Docker-backed runner is a separate execution path with network, capability, filesystem, and resource restrictions.
+
+Keep the noVNC desktop on host loopback. Store account sessions and provider credentials through the native operating system keyring. Public frontend configuration is embedded into builds. Registry, signing, and Supabase service-role credentials belong in the relevant service's protected credential store.
+
+Check release hashes against `SHA256SUMS.txt` from the chosen release and verify platform signatures before installing a release build.

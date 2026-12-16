@@ -208,12 +208,14 @@ body {
   background: var(--bg-activity);
   border-bottom: 1px solid var(--border-base);
   -webkit-app-region: drag;
+  --wails-draggable: drag;
   flex-shrink: 0;
   gap: 16px;
 }
 
 .title-bar>* {
   -webkit-app-region: no-drag;
+  --wails-draggable: no-drag;
 }
 
 .title-left {
@@ -1503,4 +1505,14 @@ button.status-item {
 .popover-item-desc {
   font-size: 11px;
   color: var(--text-muted);
+}
+
+
+/* Covers all interactive controls inside the frameless header without blocking empty drag space */
+.global-title-bar button,
+.global-title-bar input,
+.global-title-bar a,
+.global-title-bar [role="button"],
+.global-title-bar [style*="cursor: pointer"] {
+  --wails-draggable: no-drag;
 }

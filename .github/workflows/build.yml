@@ -1,131 +1,213 @@
-  name: Build
+name: Wails CI
 
-  on:
-    push:
-      branches: [main, feature/auto-update]
-      tags:
-        - 'v*' # Triggers the build and release when you push a tag like v1.0.0
-    workflow_dispatch:
+on:
+  push:
+    branches: [main, feat/wails-v3]
+    tags: ['v*']
+  pull_request:
+    branches: [main, feat/wails-v3]
+  workflow_dispatch:
 
-  # CRITICAL: This gives the automatic GITHUB_TOKEN permission to create a Release page and upload files
-  permissions:
-    contents: write
+permissions:
+  contents: read
 
-  jobs:
-    create-release:
-      runs-on: ubuntu-latest
-      if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/auto-update' || startsWith(github.ref, 'refs/tags/')
-      permissions:
-        contents: write
-      steps:
-        - uses: actions/checkout@v4
-        - name: Create Draft Release
-          env:
-            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          run: |
-            version=$(node -p "require('./package.json').version")
-            gh release create v$version --draft --title "v$version" --notes "Release v$version" || true
+concurrency:
+  group: wails-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
-    build:
-      needs: create-release
-      strategy:
-        matrix:
-          include:
-            - os: windows-latest
-              arch: x64
-            - os: macos-14
-              arch: arm64
-      runs-on: ${{ matrix.os }}
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      steps:
-        - uses: actions/checkout@v4
+env:
+  NODE_VERSION: '24'
+  GOTOOLCHAIN: local
+  WAILS_CLI_VERSION: v3.0.0
+  GOVULNCHECK_VERSION: v1.11.0
 
-        - uses: actions/setup-node@v4
-          with:
-            node-version: 22
-            cache: 'npm' # Automatically caches node_modules for faster builds
+jobs:
+  policy:
+    name: Workflow and release policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
+      - name: Verify release tag and main ancestry
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v([2-9]|[1-9][0-9]+)\.[0-9]+\.[0-9]+$ ]]
+          version=$(node -p 'require("./package.json").version')
+          [[ "$GITHUB_REF_NAME" == "v$version" ]]
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
 
-        - uses: ilammy/msvc-dev-cmd@v1
-          if: matrix.os == 'windows-latest'
+  linux:
+    name: Linux packages and container smoke
+    needs: policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm audit --audit-level=moderate
+      - name: Build and smoke-test Linux desktop image
+        env:
+          SUPABASE_PUBLIC_URL: ${{ vars.VITE_SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_VALUE: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          docker build --target runtime --build-arg SUPABASE_PUBLIC_URL --build-arg SUPABASE_PUBLISHABLE_VALUE -t compile-wails:ci .
+          bash docker/smoke-test.sh compile-wails:ci
+          docker buildx build --target artifacts --build-arg SUPABASE_PUBLIC_URL --build-arg SUPABASE_PUBLISHABLE_VALUE --output type=local,dest=output/linux .
+          dpkg-deb --info output/linux/*.deb
+          tar -tzf output/linux/*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linux-amd64
+          path: |
+            output/linux/*.deb
+            output/linux/*.tar.gz
+          if-no-files-found: error
 
-        - name: Install Dependencies
-          run: npm ci
-          timeout-minutes: 5
+  desktop:
+    name: Desktop (${{ matrix.target }})
+    needs: policy
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, target: windows-amd64, output: 'output/windows/*.exe' }
+          - { runner: macos-15, target: macos-arm64, output: 'output/macos-arm64/*.zip' }
+          - { runner: macos-15-intel, target: macos-amd64, output: 'output/macos-amd64/*.zip' }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    environment: ${{ startsWith(github.ref, 'refs/tags/') && 'release-signing' || 'desktop-ci' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+      - run: go mod verify
+      - run: go test . ./internal/... ./cmd/...
+      - run: go vet . ./internal/... ./cmd/...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@${{ env.GOVULNCHECK_VERSION }} . ./internal/... ./cmd/...
+      - name: Install Windows packaging tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@$env:WAILS_CLI_VERSION"
+          go env GOPATH | ForEach-Object { (Join-Path $_ 'bin') | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
+          if (!(Test-Path (Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'))) {
+            choco install nsis --yes --no-progress
+          }
+      - name: Package Windows CI installer
+        if: runner.os == 'Windows' && !startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: ./scripts/package-windows.ps1
+      - name: Sign and package Windows release
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          COMPILE_REQUIRE_WINDOWS_SIGNING: '1'
+          COMPILE_WINDOWS_PFX_BASE64: ${{ secrets.COMPILE_WINDOWS_PFX_BASE64 }}
+          COMPILE_WINDOWS_PFX_PASSWORD: ${{ secrets.COMPILE_WINDOWS_PFX_PASSWORD }}
+        run: ./scripts/package-windows.ps1
+      - name: Package macOS CI app
+        if: runner.os == 'macOS' && !startsWith(github.ref, 'refs/tags/')
+        run: bash scripts/package-macos.sh
+      - name: Sign and notarize macOS release
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/')
+        env:
+          COMPILE_REQUIRE_MAC_SIGNING: '1'
+          MAC_SIGNING_IDENTITY: ${{ secrets.MAC_SIGNING_IDENTITY }}
+          MAC_CERTIFICATE_BASE64: ${{ secrets.MAC_CERTIFICATE_BASE64 }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${MAC_CERTIFICATE_BASE64:?Missing Developer ID certificate}"
+          : "${APPLE_ID:?Missing Apple ID}"
+          : "${APPLE_TEAM_ID:?Missing Apple team ID}"
+          : "${APPLE_APP_PASSWORD:?Missing app-specific password}"
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/compile-signing.XXXXXX")
+          keychain="$signing_dir/signing.keychain-db"
+          original_keychain=$(security default-keychain -d user | tr -d ' "')
+          cleanup() {
+            security default-keychain -d user -s "$original_keychain" || true
+            security list-keychains -d user -s "$original_keychain" || true
+            security delete-keychain "$keychain" || true
+            rm -rf "$signing_dir"
+          }
+          trap cleanup EXIT
+          umask 077
+          keychain_password=$(openssl rand -hex 24)
+          echo "::add-mask::$keychain_password"
+          printf '%s' "$MAC_CERTIFICATE_BASE64" | base64 -D > "$signing_dir/identity.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$signing_dir/identity.p12" -k "$keychain" -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" "$original_keychain"
+          security default-keychain -d user -s "$keychain"
+          export MAC_NOTARY_PROFILE=compile-release
+          xcrun notarytool store-credentials "$MAC_NOTARY_PROFILE" --keychain "$keychain" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+          bash scripts/package-macos.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ matrix.output }}
+          if-no-files-found: error
 
-        - name: Cache LLVM Toolchains
-          uses: actions/cache@v4
-          with:
-            path: resources/
-            key: toolchains-${{ matrix.os }}-${{ matrix.arch }}-v2
-            restore-keys: |
-              toolchains-${{ matrix.os }}-${{ matrix.arch }}-
-
-        - name: Build Windows Executable
-          if: matrix.os == 'windows-latest'
-          run: npm run dist:win
-          env:
-            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-            DEBUG: electron-builder,electron-rebuild:*
-            VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-            VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-            NODE_OPTIONS: --max-old-space-size=8192
-          timeout-minutes: 15
-
-        - name: Build macOS Executable
-          if: startsWith(matrix.os, 'macos')
-          run: |
-            sips -z 1024 1024 build/icon.png
-            npm run dist:mac:${{ matrix.arch }}
-          env:
-            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-            DEBUG: electron-builder,electron-rebuild:*
-            VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-            VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-            NODE_OPTIONS: --max-old-space-size=8192
-          timeout-minutes: 60
-
-        - name: Prepare Toolchains
-          run: node scripts/prepare-toolchain-release.js
-          timeout-minutes: 15
-
-        - name: Get Version
-          id: get_version
-          shell: bash
-          run: |
-            version=$(node -p "require('./package.json').version")
-            echo "VERSION=$version" >> $GITHUB_ENV
-
-        - name: Upload Toolchains to GitHub Release
-          if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/auto-update' || startsWith(github.ref, 'refs/tags/')
-          env:
-            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          shell: bash
-          run: |
-            gh release upload v${{ env.VERSION }} dist-toolchains/*-pruned.* --clobber || true
-
-        # STEP A: Still saves the file as a temporary artifact on standard commits to main
-        - uses: actions/upload-artifact@v4
-          with:
-            name: compile-${{ matrix.os }}-${{ matrix.arch }}
-            path: |
-              dist/*.exe
-              dist/*.dmg
-              dist/*.zip
-              dist/*.yml
-              dist/*.blockmap
-
-    publish-release:
-      needs: build
-      runs-on: ubuntu-latest
-      if: success() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/auto-update' || startsWith(github.ref, 'refs/tags/'))
-      permissions:
-        contents: write
-      steps:
-        - uses: actions/checkout@v4
-        - name: Publish Draft Release
-          env:
-            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          run: |
-            version=$(node -p "require('./package.json').version")
-            gh release edit v$version --draft=false || true
+  release:
+    name: Assemble signed release draft
+    if: startsWith(github.ref, 'refs/tags/') && github.event_name == 'push'
+    needs: [linux, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: github-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Create draft with checksums
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release-assets
+          version="${GITHUB_REF_NAME#v}"
+          files=("compile-setup-$version.exe"
+                 "compile-macos-arm64-$version.zip"
+                 "compile-macos-amd64-$version.zip"
+                 "compile-linux-amd64-$version.deb"
+                 "compile-linux-amd64-$version.tar.gz")
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes \
+            "${files[@]}" SHA256SUMS.txt

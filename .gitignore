@@ -15,7 +15,8 @@ out/
 dist/
 dist-electron/
 release/
-build/
+build/*
+!build/windows/
 resources/llvm-*/
 !build/icon.ico
 !build/icon.png
@@ -32,6 +33,8 @@ resources/llvm-*/
 .env.development.local
 .env.test.local
 .env.production.local
+.env.*
+!.env.example
 
 # AI/Editor configuration
 .claude/
@@ -56,3 +59,18 @@ dist-toolchains/
 temp_*
 test_*
 
+
+# Docker: local workspace mounted into the IDE container
+workspace/
+
+# Wails v3 build output & Vim backups
+dist-wails/
+*~
+*.un~
+
+wails_*.syso
+build/bin/
+output/
+
+!internal/dist/
+!**/internal/dist/

@@ -1,53 +1,40 @@
 {
-  "name": "compile-editor",
-  "version": "1.1.17",
-  "description": "comπle Code Editor — A secure Electron IDE with AI streaming",
+  "name": "Comπle Editor",
+  "version": "2.0.0",
+  "description": "comπle Code Editor — A secure IDE with AI streaming",
   "repository": {
     "type": "git",
     "url": "https://github.com/iamkartik0704/compile.git"
   },
-  "main": "./out/main/index.js",
-  "author": "comπle",
+  "author": "Kartik Chawla",
   "license": "MIT",
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "electron-vite build",
-    "start": "electron-vite preview",
-    "rebuild-local": "electron-builder install-app-deps",
+    "dev": "vite --config vite.wails.config.mjs",
+    "build": "vite build --config vite.wails.config.mjs",
+    "wails:dev:frontend": "vite --config vite.wails.config.mjs",
+    "wails:build:frontend": "vite build --config vite.wails.config.mjs",
+    "wails:build:win": "npm run build && pwsh -NoProfile -File scripts/package-windows.ps1 -BinaryOnly",
+    "wails:dist:win": "npm run build && pwsh -NoProfile -File scripts/package-windows.ps1",
     "setup-lsp": "npm install -g typescript-language-server typescript bash-language-server",
-    "download-toolchains": "node scripts/download-toolchains.js",
-    "dist:win": "electron-vite build && electron-builder --win --publish always",
-    "dist:mac:arm64": "electron-vite build && electron-builder --mac --arm64 --publish always",
-    "dist:linux": "electron-vite build && electron-builder --linux --publish always",
-    "dist": "electron-vite build && electron-builder --publish always"
+    "wails:dist:mac": "npm run build && bash scripts/package-macos.sh"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.39.0",
     "@babel/core": "^8.0.1",
     "@babel/preset-react": "^8.0.1",
-    "@electron-toolkit/preload": "^3.0.1",
-    "@electron-toolkit/utils": "^3.0.0",
-    "@google/generative-ai": "^0.24.1",
     "@monaco-editor/react": "^4.7.0",
     "@supabase/supabase-js": "^2.110.0",
     "@vscode/tree-sitter-wasm": "^0.3.1",
+    "@wailsio/runtime": "^3.1.0",
     "@xyflow/react": "^12.11.1",
     "acorn": "^8.17.0",
     "acorn-jsx": "^5.3.2",
-    "chokidar": "^5.0.0",
     "dagre": "^0.8.5",
     "diff": "^9.0.0",
-    "electron-updater": "^6.8.9",
     "emmet-monaco-es": "^5.7.0",
-    "extract-zip": "^2.0.1",
     "framer-motion": "^13.2.0",
     "lucide-react": "^1.21.0",
-    "mammoth": "^1.12.1",
-    "monaco-editor": "^0.55.1",
+    "monaco-editor": "0.55.1",
     "monaco-languageclient": "^8.1.1",
-    "node-pty": "^1.1.0",
-    "openai": "^4.77.0",
-    "pdf-parse": "^1.1.1",
     "pyright": "^1.1.410",
     "react-force-graph-3d": "^1.29.1",
     "react-markdown": "^10.1.0",
@@ -58,24 +45,22 @@
     "vscode-languageclient": "^9.0.1",
     "vscode-ws-jsonrpc": "^3.3.2",
     "web-tree-sitter": "^0.26.9",
-    "ws": "^8.21.0",
-    "xlsx": "^0.18.5",
     "xterm": "^5.3.0",
     "xterm-addon-fit": "^0.8.0",
     "zustand": "^5.0.14"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^33.2.1",
-    "electron-builder": "^25.1.8",
-    "electron-vite": "^3.0.0",
     "eslint": "^10.6.0",
     "prettier": "^3.9.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "vite": "^6.4.6",
     "vite-plugin-monaco-editor": "^1.1.0"
   },
   "overrides": {
-    "node-gyp": "^10.2.0"
+    "monaco-editor": {
+      "dompurify": "3.5.1"
+    }
   }
 }
