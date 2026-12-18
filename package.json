@@ -52,7 +52,7 @@
     "eslint": "^10.6.0",
     "prettier": "^3.9.4",
     "react": "^19.3.1",
-    "react-dom": "^18.3.1",
+    "react-dom": "^19.3.1",
     "vite": "^6.4.6",
     "vite-plugin-monaco-editor": "^1.1.0"
   },
