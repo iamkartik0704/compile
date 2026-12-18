@@ -1,16 +1,18 @@
-const TreeSitter = require('web-tree-sitter');
+const { Parser, Language } = require('web-tree-sitter');
 const fs = require('fs');
 
 async function main() {
-  await TreeSitter.init();
-  const parser = new TreeSitter();
-  const lang = await TreeSitter.Language.load('./public/wasm/tree-sitter-javascript.wasm');
+  await Parser.init();
+  const parser = new Parser();
+  const lang = await Language.load('./public/wasm/tree-sitter-javascript.wasm');
   parser.setLanguage(lang);
 
   const code = fs.readFileSync('./src/renderer/src/components/PredictorDashboard.jsx', 'utf8');
   const tree = parser.parse(code);
 
-  console.log("Has error?", tree.rootNode.hasError());
+  if (tree.rootNode.hasError) {
+    throw new Error("The JSX fixture failed to parse");
+  }
   
   const blockTypes = new Set(['statement_block', 'block', 'compound_statement']);
   const funcTypes = new Set([
@@ -20,9 +22,6 @@ async function main() {
 
   let replaced = 0;
   function walk(node) {
-    if (node.hasError()) {
-      // console.log("Error at", node.type, node.text.substring(0, 20));
-    }
     if (funcTypes.has(node.type)) {
       for (let i = 0; i < node.childCount; i++) {
         const child = node.child(i);
@@ -47,4 +46,7 @@ async function main() {
   }
 }
 
-main().catch(console.error);
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
