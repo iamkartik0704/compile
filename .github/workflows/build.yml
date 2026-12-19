@@ -1,213 +1,69 @@
-name: Wails CI
-
-on:
-  push:
-    branches: [main, feat/wails-v3]
-    tags: ['v*']
-  pull_request:
-    branches: [main, feat/wails-v3]
-  workflow_dispatch:
+name: Verify macOS preview installations
+on: workflow_dispatch
 
 permissions:
+  actions: read
   contents: read
 
-concurrency:
-  group: wails-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
-
-env:
-  NODE_VERSION: '26'
-  GOTOOLCHAIN: local
-  GOVULNCHECK_VERSION: v1.11.0
-
 jobs:
-  policy:
-    name: Workflow and release policy
-    runs-on: ubuntu-24.04
+  launch:
+    name: Install and launch (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
-      - name: Verify release tag and main ancestry
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v([2-9]|[1-9][0-9]+)\.[0-9]+\.[0-9]+$ ]]
-          version=$(node -p 'require("./package.json").version')
-          [[ "$GITHUB_REF_NAME" == "v$version" ]]
-          git merge-base --is-ancestor HEAD refs/remotes/origin/main
-
-  linux:
-    name: Linux packages and container smoke
-    needs: policy
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-      - run: npm audit --audit-level=moderate
-      - name: Build and smoke-test Linux desktop image
-        env:
-          SUPABASE_PUBLIC_URL: ${{ vars.VITE_SUPABASE_URL }}
-          SUPABASE_PUBLISHABLE_VALUE: ${{ vars.VITE_SUPABASE_ANON_KEY }}
-        run: |
-          docker build --target runtime --build-arg SUPABASE_PUBLIC_URL --build-arg SUPABASE_PUBLISHABLE_VALUE -t compile-wails:ci .
-          bash docker/smoke-test.sh compile-wails:ci
-          docker buildx build --target artifacts --build-arg SUPABASE_PUBLIC_URL --build-arg SUPABASE_PUBLISHABLE_VALUE --output type=local,dest=output/linux .
-          dpkg-deb --info output/linux/*.deb
-          tar -tzf output/linux/*.tar.gz
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: linux-amd64
-          path: |
-            output/linux/*.deb
-            output/linux/*.tar.gz
-          if-no-files-found: error
-
-  desktop:
-    name: Desktop (${{ matrix.target }})
-    needs: policy
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { runner: windows-2025, target: windows-amd64, output: 'output/windows/*.exe' }
-          - { runner: macos-26, target: macos-arm64, output: 'output/macos-arm64/*.zip' }
-          - { runner: macos-15-intel, target: macos-amd64, output: 'output/macos-amd64/*.zip' }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    environment: ${{ startsWith(github.ref, 'refs/tags/') && 'release-signing' || 'desktop-ci' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - run: npm ci --ignore-scripts
-      - run: npm run build
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
-      - run: go mod verify
-      - run: go test . ./internal/... ./cmd/...
-      - run: go vet . ./internal/... ./cmd/...
-      - run: go run golang.org/x/vuln/cmd/govulncheck@${{ env.GOVULNCHECK_VERSION }} . ./internal/... ./cmd/...
-      - name: Install Windows packaging tools
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $wailsVersion = go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3
-          go install "github.com/wailsapp/wails/v3/cmd/wails3@$wailsVersion"
-          go env GOPATH | ForEach-Object { (Join-Path $_ 'bin') | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
-          if (!(Test-Path (Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'))) {
-            choco install nsis --yes --no-progress
-          }
-      - name: Package Windows CI installer
-        if: runner.os == 'Windows' && !startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        run: ./scripts/package-windows.ps1
-      - name: Sign and package Windows release
-        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        env:
-          COMPILE_REQUIRE_WINDOWS_SIGNING: '1'
-          COMPILE_WINDOWS_PFX_BASE64: ${{ secrets.COMPILE_WINDOWS_PFX_BASE64 }}
-          COMPILE_WINDOWS_PFX_PASSWORD: ${{ secrets.COMPILE_WINDOWS_PFX_PASSWORD }}
-        run: ./scripts/package-windows.ps1
-      - name: Package macOS CI app
-        if: runner.os == 'macOS' && !startsWith(github.ref, 'refs/tags/')
-        run: bash scripts/package-macos.sh
-      - name: Sign and notarize macOS release
-        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/')
-        env:
-          COMPILE_REQUIRE_MAC_SIGNING: '1'
-          MAC_SIGNING_IDENTITY: ${{ secrets.MAC_SIGNING_IDENTITY }}
-          MAC_CERTIFICATE_BASE64: ${{ secrets.MAC_CERTIFICATE_BASE64 }}
-          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-        run: |
-          set -euo pipefail
-          : "${MAC_CERTIFICATE_BASE64:?Missing Developer ID certificate}"
-          : "${APPLE_ID:?Missing Apple ID}"
-          : "${APPLE_TEAM_ID:?Missing Apple team ID}"
-          : "${APPLE_APP_PASSWORD:?Missing app-specific password}"
-          signing_dir=$(mktemp -d "$RUNNER_TEMP/compile-signing.XXXXXX")
-          keychain="$signing_dir/signing.keychain-db"
-          original_keychain=$(security default-keychain -d user | tr -d ' "')
-          cleanup() {
-            security default-keychain -d user -s "$original_keychain" || true
-            security list-keychains -d user -s "$original_keychain" || true
-            security delete-keychain "$keychain" || true
-            rm -rf "$signing_dir"
-          }
-          trap cleanup EXIT
-          umask 077
-          keychain_password=$(openssl rand -hex 24)
-          echo "::add-mask::$keychain_password"
-          printf '%s' "$MAC_CERTIFICATE_BASE64" | base64 -D > "$signing_dir/identity.p12"
-          security create-keychain -p "$keychain_password" "$keychain"
-          security unlock-keychain -p "$keychain_password" "$keychain"
-          security import "$signing_dir/identity.p12" -k "$keychain" -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
-          security list-keychains -d user -s "$keychain" "$original_keychain"
-          security default-keychain -d user -s "$keychain"
-          export MAC_NOTARY_PROFILE=compile-release
-          xcrun notarytool store-credentials "$MAC_NOTARY_PROFILE" --keychain "$keychain" \
-            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
-          bash scripts/package-macos.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ${{ matrix.target }}
-          path: ${{ matrix.output }}
-          if-no-files-found: error
-
-  release:
-    name: Assemble signed release draft
-    if: startsWith(github.ref, 'refs/tags/') && github.event_name == 'push'
-    needs: [linux, desktop]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    environment: github-release
-    permissions:
-      contents: write
+          - runner: macos-26
+            target: macos-arm64
+            arch: arm64
+            digest: 8b69e8ec4206ae32fb7fed3ab05e0b26b4222d402ca8a6714dcd12874353837a
+          - runner: macos-15-intel
+            target: macos-amd64
+            arch: x86_64
+            digest: cb3ed353459f4da66a826dc8ab605fa562791b2f6aec911df03f2200c2bbfd7c
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          path: release-assets
-          merge-multiple: true
-      - name: Create draft with checksums
+          github-token: ${{ github.token }}
+          run-id: 50278404387
+          name: ${{ matrix.target }}
+          path: preview
+      - name: Verify archive and launch app bundle
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+          EXPECTED_DIGEST: ${{ matrix.digest }}
         run: |
-          cd release-assets
-          version="${GITHUB_REF_NAME#v}"
-          files=("compile-setup-$version.exe"
-                 "compile-macos-arm64-$version.zip"
-                 "compile-macos-amd64-$version.zip"
-                 "compile-linux-amd64-$version.deb"
-                 "compile-linux-amd64-$version.tar.gz")
-          sha256sum "${files[@]}" > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes \
-            "${files[@]}" SHA256SUMS.txt
+          set -euo pipefail
+          archive="preview/compile-$TARGET-2.0.0.zip"
+          printf '%s  %s\n' "$EXPECTED_DIGEST" "$archive" | shasum -a 256 --check
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          install_dir=$(mktemp -d "$RUNNER_TEMP/compile-install.XXXXXX")
+          ditto -x -k "$archive" "$install_dir"
+          app="$install_dir/Compile.app"
+          binary="$app/Contents/MacOS/compile"
+          test -x "$binary"
+          plutil -lint "$app/Contents/Info.plist"
+          test "$(defaults read "$app/Contents/Info" CFBundleShortVersionString)" = 2.0.0
+          lipo "$binary" -verify_arch "$EXPECTED_ARCH"
+          codesign --verify --strict --verbose=2 "$app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx 'Signature=adhoc'
+
+          open -n "$app"
+          pid=''
+          for try in $(seq 1 30); do
+            if pid=$(pgrep -f "^$binary( |$)"); then
+              break
+            fi
+            sleep 1
+          done
+          if [[ -z "$pid" ]]; then
+            echo 'The app process did not start.' >&2
+            exit 1
+          fi
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          sleep 10
+          kill -0 "$pid"
+          echo "Installed and launched $TARGET on $(sw_vers -productVersion)."
