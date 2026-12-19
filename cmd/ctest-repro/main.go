@@ -1,0 +1,174 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"time"
+)
+
+const (
+	defaultImage = "mcr.microsoft.com/devcontainers/cpp@sha256:49a08fb3871da2fd63108773c662e6c739027982215491494995ba12f2fbb29b"
+	platform     = "linux/amd64"
+
+	exitTestFailed    = 1
+	exitToolError     = 2
+	exitNotReproduced = 3
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Fprintln(stdout, "compile-ctest-repro capture [--repo .] [--project-dir .] [--out compile-ctest-repro]")
+		fmt.Fprintln(stdout, "compile-ctest-repro replay --bundle compile-ctest-repro/repro.json [--repo .] [--test NAME]")
+		return 0
+	}
+
+	var code int
+	var err error
+	switch args[0] {
+	case "capture":
+		code, err = capture(ctx, args[1:], stdout, stderr)
+	case "replay":
+		code, err = replay(ctx, args[1:], stdout, stderr)
+	default:
+		err = fmt.Errorf("unknown command %q; use --help", args[0])
+	}
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitToolError
+	}
+	return code
+}
+
+func capture(ctx context.Context, args []string, stdout, stderr io.Writer) (int, error) {
+	cli := flag.NewFlagSet("capture", flag.ContinueOnError)
+	cli.SetOutput(stderr)
+	repo := cli.String("repo", ".", "path to the trusted Git checkout")
+	projectDir := cli.String("project-dir", ".", "tracked CMake project directory, relative to repo root")
+	image := cli.String("image", defaultImage, "trusted Linux C++ image pinned by digest")
+	buildType := cli.String("build-type", "Debug", "CMake configuration")
+	output := cli.String("out", "compile-ctest-repro", "new directory for the failure bundle")
+	includeOutput := cli.Bool("include-output", false, "include bounded, partially redacted failure details in the shareable report")
+	if err := parseOptions(cli, args); err != nil {
+		return 0, err
+	}
+
+	config := runConfig{Image: *image, ProjectDir: *projectDir, BuildType: *buildType}
+	if err := config.validate(); err != nil {
+		return 0, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	commit, err := resolveCommit(ctx, *repo, "HEAD")
+	if err != nil {
+		return 0, err
+	}
+	result, err := runCTest(ctx, *repo, commit, config, "")
+	if err != nil {
+		return 0, err
+	}
+	if len(result.failures) == 0 {
+		fmt.Fprintln(stdout, "CTest passed. No failure bundle was created.")
+		return 0, nil
+	}
+
+	for i := range result.failures {
+		if !*includeOutput {
+			result.failures[i].Detail = ""
+		}
+	}
+	metadata := manifest{
+		Version: 1, Commit: commit, Platform: platform, Config: config, Failures: result.failures,
+	}
+	if err := writeBundle(*output, metadata); err != nil {
+		return 0, err
+	}
+	fmt.Fprintf(stdout, "Captured %d failed CTest test(s) in %s\n", len(result.failures), *output)
+	return exitTestFailed, nil
+}
+
+func replay(ctx context.Context, args []string, stdout, stderr io.Writer) (int, error) {
+	cli := flag.NewFlagSet("replay", flag.ContinueOnError)
+	cli.SetOutput(stderr)
+	repo := cli.String("repo", ".", "path to the trusted Git checkout containing the recorded commit")
+	bundle := cli.String("bundle", "compile-ctest-repro/repro.json", "path to the replay manifest")
+	test := cli.String("test", "", "exact test name from the bundle; defaults to the first failure")
+	image := cli.String("image", defaultImage, "independently trusted image; must match the bundle")
+	if err := parseOptions(cli, args); err != nil {
+		return 0, err
+	}
+
+	metadata, err := readManifest(*bundle)
+	if err != nil {
+		return 0, err
+	}
+	if metadata.Config.Image != *image {
+		return 0, errors.New("the bundle uses a different image; verify its source and pass the exact trusted digest with --image")
+	}
+	selected := *test
+	if selected == "" {
+		selected = metadata.Failures[0].Name
+	}
+	if !hasFailure(metadata.Failures, selected) {
+		return 0, errors.New("choose a failed test listed in the bundle")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	if _, err := resolveCommit(ctx, *repo, metadata.Commit); err != nil {
+		return 0, err
+	}
+	result, err := runCTest(ctx, *repo, metadata.Commit, metadata.Config, selected)
+	if err != nil {
+		return 0, err
+	}
+	if hasFailure(result.failures, selected) {
+		fmt.Fprintf(stdout, "%q failed again at commit %s.\n", selected, metadata.Commit)
+		for _, failed := range result.failures {
+			if failed.Name == selected && failed.Detail != "" {
+				fmt.Fprintln(stdout, diagnostic(failed.Detail))
+			}
+		}
+		return exitTestFailed, nil
+	}
+	if !result.tests[selected] {
+		return 0, fmt.Errorf("CTest did not run the recorded test %q", selected)
+	}
+	if len(result.failures) > 0 {
+		return 0, errors.New("a different test or fixture failed before the recorded failure could be reproduced")
+	}
+	fmt.Fprintf(stdout, "%q passed this time. The recorded failure did not reproduce.\n", selected)
+	return exitNotReproduced, nil
+}
+
+func parseOptions(cli *flag.FlagSet, args []string) error {
+	if err := cli.Parse(args); err != nil {
+		return err
+	}
+	if cli.NArg() > 0 {
+		return errors.New("unexpected positional arguments; use --help")
+	}
+	return nil
+}
+
+func hasFailure(failures []failure, name string) bool {
+	for _, failed := range failures {
+		if failed.Name == name {
+			return true
+		}
+	}
+	return false
+}

@@ -81,6 +81,10 @@ For the first public Wails release from this workflow:
 3. Update `package.json` and its lockfile together. Use a fresh stable version such as `2.0.1` because the `v2.0.0` tag already exists. Tag a reviewed commit contained in `main`. The workflow validates the tag, signs the Windows app and installer, notarizes and staples each Mac app, then creates a GitHub draft with checksums. After testing the installers and reviewing the checksums, publish the draft.
 4. The desktop updater opens release downloads in the system browser. Retain the last known-good release and prefer a new higher-version fix if a release must be replaced.
 
+## Reproduce a C++ CI test failure
+
+The CTest Repro CLI and GitHub Action capture test failures into a shareable report. Rerun the failed test in the same pinned Linux container from its recorded commit. [Setup and usage](docs/ctest-repro.md).
+
 ## Jenkins
 
 Create a Multibranch Pipeline for `https://github.com/iamkartik0704/compile.git` using the GitHub Branch Source and Pipeline plugins. Set the script path to `Jenkinsfile` and scan trusted branches. Set up a disposable Linux agent labeled `compile-linux-docker` with Git, Bash, curl, Docker Engine, and Buildx. Run jobs on that agent, with zero executors on the Jenkins controller. Grant Docker daemon access to the dedicated build agent and keep it away from fork builds and production credentials.

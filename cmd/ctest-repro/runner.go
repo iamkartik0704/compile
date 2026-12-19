@@ -1,0 +1,223 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+)
+
+const (
+	maxXML     = 8 << 20
+	maxLog     = 64 << 10
+	maxArchive = 512 << 20
+)
+
+var commitPattern = regexp.MustCompile(`^(?:[a-f0-9]{40}|[a-f0-9]{64})$`)
+
+func resolveCommit(ctx context.Context, repo, ref string) (string, error) {
+	raw, err := exec.CommandContext(ctx, "git", "-C", repo, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}").Output()
+	if err != nil {
+		return "", fmt.Errorf("commit %q is unavailable in the checkout; use a trusted clone containing that commit: %w", ref, err)
+	}
+	commit := strings.TrimSpace(string(raw))
+	if !commitPattern.MatchString(commit) || (ref != "HEAD" && ref != commit) {
+		return "", errors.New("Git did not resolve the expected full commit ID")
+	}
+	return commit, nil
+}
+
+const containerScript = `
+mkdir /work/source
+tar --no-same-owner --no-same-permissions -xf - -C /work/source >&2 || exit 20
+cmake -S "/work/source/$1" -B /work/build "-DCMAKE_BUILD_TYPE=$2" >&2 || exit 21
+cmake --build /work/build --parallel 2 >&2 || exit 22
+selection=$3
+set -- --test-dir /work/build --output-junit /work/ctest.xml --output-on-failure --no-tests=error --parallel 1
+if [ -n "$selection" ]; then
+    set -- "$@" -R "$selection"
+fi
+status=0
+ctest "$@" >&2 || status=$?
+test -s /work/ctest.xml || exit 23
+cat /work/ctest.xml
+exit "$status"
+`
+
+type ctestResult struct {
+	failures []failure
+	tests    map[string]bool
+}
+
+func runCTest(ctx context.Context, repo, commit string, config runConfig, selected string) (ctestResult, error) {
+	archive, err := os.CreateTemp("", "compile-ctest-source-*.tar")
+	if err != nil {
+		return ctestResult{}, err
+	}
+	defer os.Remove(archive.Name())
+	defer archive.Close()
+
+	git := exec.CommandContext(ctx, "git", "-C", repo, "archive", "--format=tar", commit)
+	git.Stdout = archive
+	git.Stderr = &limitedBuffer{limit: maxLog}
+	if err := git.Run(); err != nil {
+		return ctestResult{}, fmt.Errorf("cannot archive committed sources: %w", err)
+	}
+	info, err := archive.Stat()
+	if err != nil {
+		return ctestResult{}, err
+	}
+	if info.Size() > maxArchive {
+		return ctestResult{}, errors.New("the committed source archive exceeds 512 MiB")
+	}
+	if _, err := archive.Seek(0, 0); err != nil {
+		return ctestResult{}, err
+	}
+
+	selection := ""
+	if selected != "" {
+		selection = "^" + regexp.QuoteMeta(selected) + "$"
+	}
+	name := "compile-ctest-" + strings.ToLower(rand.Text())
+	docker := exec.CommandContext(ctx, "docker", "run", "--rm", "--interactive",
+		"--name", name, "--platform", platform,
+		"--network", "none", "--read-only", "--cap-drop", "ALL",
+		"--security-opt", "no-new-privileges", "--user", "65532:65532",
+		"--pids-limit", "256", "--memory", "3g", "--cpus", "2",
+		"--tmpfs", "/work:rw,exec,nosuid,nodev,size=2g,mode=1777",
+		"--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=512m,mode=1777",
+		"--env", "HOME=/tmp", "--env", "LANG=C.UTF-8",
+		"--entrypoint", "/bin/sh", config.Image, "-ceu", containerScript, "compile-ctest",
+		config.ProjectDir, config.BuildType, selection)
+	stdout := &limitedBuffer{limit: maxXML}
+	stderr := &limitedBuffer{limit: maxLog}
+	docker.Stdout, docker.Stderr, docker.Stdin = stdout, stderr, archive
+	runErr := docker.Run()
+	if ctx.Err() != nil {
+		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = exec.CommandContext(cleanup, "docker", "rm", "--force", name).Run()
+		return ctestResult{}, fmt.Errorf("C++ reproduction stopped: %w", ctx.Err())
+	}
+	if stdout.truncated {
+		return ctestResult{}, errors.New("CTest XML exceeded 8 MiB")
+	}
+	if stdout.data.Len() == 0 {
+		return ctestResult{}, fmt.Errorf("Docker, CMake configure/build or CTest reporting failed: %v\n%s", runErr, diagnostic(stderr.data.String()))
+	}
+	result, err := parseJUnit(stdout.data.Bytes())
+	if err != nil {
+		return ctestResult{}, err
+	}
+	if (runErr == nil) != (len(result.failures) == 0) {
+		return ctestResult{}, fmt.Errorf("CTest exit status and recorded results disagree: %v\n%s", runErr, diagnostic(stderr.data.String()))
+	}
+	return result, nil
+}
+
+type junitCase struct {
+	Name    string `xml:"name,attr"`
+	Status  string `xml:"status,attr"`
+	Failure *struct {
+		Message string `xml:"message,attr"`
+		Text    string `xml:",chardata"`
+	} `xml:"failure"`
+	Error *struct {
+		Text string `xml:",chardata"`
+	} `xml:"error"`
+	Skipped     *struct{} `xml:"skipped"`
+	Output      string    `xml:"system-out"`
+	Diagnostics string    `xml:"system-err"`
+}
+
+func parseJUnit(raw []byte) (ctestResult, error) {
+	var suite struct {
+		XMLName xml.Name    `xml:"testsuite"`
+		Cases   []junitCase `xml:"testcase"`
+	}
+	if err := xml.Unmarshal(raw, &suite); err != nil {
+		return ctestResult{}, fmt.Errorf("read CTest JUnit report: %w", err)
+	}
+	result := ctestResult{tests: make(map[string]bool)}
+	for _, test := range suite.Cases {
+		if !validTestName(test.Name) {
+			return ctestResult{}, errors.New("CTest returned an unsupported test name")
+		}
+		if _, duplicate := result.tests[test.Name]; duplicate {
+			return ctestResult{}, fmt.Errorf("CTest returned multiple results named %q", test.Name)
+		}
+		result.tests[test.Name] = test.Skipped == nil && test.Status != "notrun"
+		if !result.tests[test.Name] {
+			continue
+		}
+		if test.Failure != nil || test.Error != nil || test.Status == "fail" {
+			parts := []string{test.Output, test.Diagnostics}
+			if test.Failure != nil {
+				parts = append(parts, test.Failure.Message, test.Failure.Text)
+			}
+			if test.Error != nil {
+				parts = append(parts, test.Error.Text)
+			}
+			result.failures = append(result.failures, failure{
+				Name:   test.Name,
+				Detail: summarize(strings.Join(parts, "\n")),
+			})
+		}
+	}
+	for _, ran := range result.tests {
+		if ran {
+			return result, nil
+		}
+	}
+	return ctestResult{}, errors.New("CTest did not run any tests")
+}
+
+type limitedBuffer struct {
+	data      bytes.Buffer
+	limit     int
+	truncated bool
+}
+
+func (buffer *limitedBuffer) Write(p []byte) (int, error) {
+	size := len(p)
+	remaining := buffer.limit - buffer.data.Len()
+	if len(p) > remaining {
+		buffer.truncated = true
+		p = p[:remaining]
+	}
+	_, _ = buffer.data.Write(p)
+	return size, nil
+}
+
+var credentialLine = regexp.MustCompile(`(?im)(\b(?:authorization|password|passwd|secret|token|api[_ -]?key)\b\s*[:=]\s*)[^\r\n]+`)
+
+func summarize(s string) string {
+	text := strings.TrimSpace(credentialLine.ReplaceAllString(s, "${1}[redacted]"))
+	runes := []rune(text)
+	if len(runes) > 1000 {
+		text = string(runes[:1000]) + "\n[Output shortened]"
+	}
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, text)
+}
+
+func diagnostic(s string) string {
+	cleaned := summarize(s)
+	if cleaned == "" {
+		return "No detailed output recorded."
+	}
+	// Avoid letting output from the test be interpreted as a GitHub workflow command.
+	return "| " + strings.ReplaceAll(cleaned, "\n", "\n| ")
+}
