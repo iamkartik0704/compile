@@ -1,15 +1,18 @@
-name: Compile C++ CI reproduction
-description: Run CMake and CTest in a pinned Linux image and upload a replay bundle on test failure.
+name: Compile CI test reproduction
+description: Run CTest, Python unittest, or Node.js tests in a pinned Linux image and upload a replay bundle on failure.
 inputs:
+  runner:
+    description: Test runner to use, either ctest, python, or node.
+    default: ctest
   project-dir:
-    description: Tracked CMake project directory relative to the checked-out repository.
+    description: Tracked test project directory relative to the checked-out repository.
     default: '.'
   image:
-    description: Optional trusted Linux x64 C++ image reference pinned by digest.
+    description: Optional trusted Linux x64 test image reference pinned by digest.
     default: ''
   build-type:
-    description: CMake build type.
-    default: Debug
+    description: Optional CMake build type for CTest.
+    default: ''
   artifact-name:
     description: Artifact name for the failure bundle.
     default: compile-ctest-repro
@@ -31,6 +34,7 @@ runs:
       shell: bash
       working-directory: ${{ github.action_path }}/../../..
       env:
+        REPRO_RUNNER: ${{ inputs.runner }}
         REPRO_PROJECT_DIR: ${{ inputs.project-dir }}
         REPRO_IMAGE: ${{ inputs.image }}
         REPRO_BUILD_TYPE: ${{ inputs.build-type }}
@@ -39,8 +43,9 @@ runs:
         set -euo pipefail
         staging=$(mktemp -d "$RUNNER_TEMP/compile-ctest.XXXXXX")
         go build -trimpath -o "$staging/compile-ctest-repro" ./cmd/ctest-repro
-        args=(capture --repo "$GITHUB_WORKSPACE" --project-dir "$REPRO_PROJECT_DIR"
-              --build-type "$REPRO_BUILD_TYPE" --out "$staging/bundle")
+        args=(capture --repo "$GITHUB_WORKSPACE" --runner "$REPRO_RUNNER"
+              --project-dir "$REPRO_PROJECT_DIR" --out "$staging/bundle")
+        if [[ -n "$REPRO_BUILD_TYPE" ]]; then args+=(--build-type "$REPRO_BUILD_TYPE"); fi
         if [[ -n "$REPRO_IMAGE" ]]; then args+=(--image "$REPRO_IMAGE"); fi
         if [[ "$REPRO_INCLUDE_OUTPUT" == true ]]; then args+=(--include-output); fi
         status=0

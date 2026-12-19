@@ -1,15 +1,21 @@
-# Reproduce a C++ CI failure
+# Reproduce a CI test failure
 
-Compile CTest Repro captures failed tests from GitHub Actions and reruns a chosen failure from the same Git commit in the same pinned **Linux x64** container. The bundle contains a read-only HTML report and a JSON manifest. Replay rebuilds the committed source in Docker.
+Compile captures failures from GitHub Actions and reruns a selected failure from the same Git commit in the same pinned **Linux x64** container. Each bundle has a JSON manifest and an offline HTML report.
 
-## Add it to a C++ repository
+| Set `runner` to | What CI runs | What replay runs |
+| --- | --- | --- |
+| `ctest` (default) | CMake and CTest using GCC and CMake 3.25 in the default image | The recorded CTest test |
+| `python` | `unittest` discovery from the project directory using Python 3.13 in the default image | The recorded test method, including its subtests |
+| `node` | Built-in `node:test` discovery using Node.js 24 in the default image | The recorded failing test file, including its suites and hooks |
 
-Use a GitHub-hosted Ubuntu runner for a Git repository that builds with CMake and registers tests with CTest. The default Linux image includes GCC and CMake/CTest 3.25. Projects with additional dependencies can use their own trusted image pinned by digest. Set it in CI and use the same value when replaying. The build and test run with the network disabled, so build dependencies and test fixtures must be in the image or committed with the source.
+Existing CTest bundles still work. The executable and action path still use `ctest-repro`.
 
-Add this workflow in the C++ repository, replacing `<compile-commit>` with the reviewed commit ID of this integration.
+## Add it to a repository
+
+Use a GitHub-hosted Ubuntu runner. Set `project-dir` relative to the checkout. Replace `<compile-commit>` with the reviewed commit ID of this integration and set `runner` for the project.
 
 ```yaml
-name: Record a C++ test failure
+name: Record a test failure
 
 on:
   push:
@@ -19,7 +25,7 @@ permissions:
   contents: read
 
 jobs:
-  ctest:
+  tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -28,43 +34,44 @@ jobs:
           persist-credentials: false
       - uses: iamkartik0704/compile/.github/actions/ctest-repro@<compile-commit>
         with:
+          runner: python
           project-dir: .
 ```
 
-The action configures, builds and runs CTest. Failed tests leave the check red and create a **compile-ctest-repro** artifact in the run summary. Open its `report.html` in a browser and keep `repro.json` for replay. The report includes test names, source commit and build settings. Set `include-output: 'true'` to add bounded diagnostic excerpts. Review these excerpts before sharing because the filter masks common credential labels and arbitrary output can still contain sensitive data.
+Failures leave the check red and create a **compile-ctest-repro** artifact. Open `report.html` for the selected runner, failure names, commit, and image. Keep `repro.json` for replay. Use `include-output: 'true'` to include bounded diagnostic excerpts. Review excerpts before sharing since the filter masks common credential labels and arbitrary output can still contain sensitive data.
 
-The action also accepts `build-type`, `artifact-name` and `image`. Give each matrix job its own artifact name.
+Projects with more dependencies can supply a trusted `image` pinned by digest. Tests run offline, so dependencies and fixtures must be available in the image or checked in. The Node adapter requires Node 24.20 or newer within the Node 24 series for per-file test events. Python uses the standard `unittest` discovery rules. `build-type` applies to CTest. Set a distinct `artifact-name` when a workflow runs multiple matrix entries.
 
 ## Rerun on a developer machine
 
-Install Git and Docker with Linux containers enabled. Docker must be able to run Linux x64 images, including through emulation on ARM hosts. Get the CLI package for your machine from the integration workflow's **compile-ctest-repro-cli** artifact, or build it from this repository with the Go version in `go.mod`:
+Install Git and Docker with Linux containers enabled. Docker must be able to run Linux x64 images, including through emulation on ARM hosts. Download the CLI package for your platform from the workflow's **compile-ctest-repro-cli** artifact, or build it with the version of Go in `go.mod`:
 
 ```sh
 go build -o compile-ctest-repro ./cmd/ctest-repro
 ```
 
-On Windows, use `-o compile-ctest-repro.exe` and invoke that filename. From a trusted clone of the C++ repository that contains the recorded commit, run:
+On Windows, use `-o compile-ctest-repro.exe` and invoke that filename. From a trusted clone containing the recorded commit, run:
 
 ```sh
 compile-ctest-repro replay --bundle ./compile-ctest-repro/repro.json
 ```
 
-Use an explicit path to the executable if it is outside `PATH`. Use `--repo` to select another clone and `--test '<exact name>'` to choose a failed test. Replay defaults to the first failure. If CI used a custom image, provide the same independently verified digest with `--image`. If the commit is missing, fetch it from your trusted Git remote and rerun the command.
+The bundle selects the runner automatically. Use an explicit path to the executable if it is outside `PATH`. Use `--repo` to select another clone and `--test '<exact name from the report>'` to choose a recorded selection. Replay defaults to the first failure. For a custom image, supply the same independently verified digest with `--image`. If the commit is missing, fetch it from your trusted Git remote.
 
 - **0** means a capture run passed.
-- **1** means capture produced a failed-test bundle, or the selected test failed again on replay.
+- **1** means capture produced a failure bundle, or the recorded selection failed again on replay.
 - **2** means setup, input, build, or reporting failed.
 - **3** means the selected test passed on replay.
 
-Replay uses an archive of the recorded commit, so working-tree edits are out of scope for that run. Code runs with no Docker socket, no host project mounts, and no inherited host secrets. Use only trusted repositories and images. This MVP covers single-configuration CMake projects with tracked inputs and CTest tests. Repositories that need Git submodules, Git LFS files, private credentials, host devices or network services need a separate setup. Profiling, native crash replay and snapshots of live process state are outside this feature; the result tells you whether the selected test failed again.
+Replay uses committed sources and leaves working-tree edits out of that run. Tests run with no Docker socket, no host project mounts, and no inherited host secrets. Use trusted repositories and images. Projects that need Git submodules, Git LFS assets, private credentials, host devices, or network services need a separate setup. A repeat failure establishes that the selected test or file failed again. It does not establish that the causes match.
 
-## Try the example locally
+## Try an example locally
 
-After cloning this branch and building the CLI, run from the Compile checkout:
+After checking out this branch and building the CLI, run:
 
 ```sh
-./compile-ctest-repro capture --project-dir dev-fixtures/ctest-repro --include-output --out output/example-repro
-./compile-ctest-repro replay --bundle output/example-repro/repro.json
+./compile-ctest-repro capture --runner python --project-dir dev-fixtures/python-repro --include-output --out output/example-python
+./compile-ctest-repro replay --bundle output/example-python/repro.json
 ```
 
-Both commands return **1** for the example. The test reports `Expected 8, got 7`. Capture creates the output directory on a recorded failure, so use a fresh directory when capturing again.
+Both commands return **1** and the fixture reports `Expected 8, got 7`. To try CTest, use `--runner ctest --project-dir dev-fixtures/ctest-repro`. For Node.js, use `--runner node --project-dir dev-fixtures/node-repro`. Use a fresh output directory for each capture.

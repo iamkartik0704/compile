@@ -88,3 +88,36 @@ func TestOutputScrubsCommonCredentialLines(t *testing.T) {
 		t.Fatalf("unexpected diagnostics: %q", result)
 	}
 }
+
+func TestRunnerSelectionAndLegacyCTest(t *testing.T) {
+	legacy := testManifest()
+	if legacy.Config.defaultImage() != defaultImage || legacy.Config.runnerName() != "ctest" {
+		t.Fatal("a manifest without a runner must select CTest")
+	}
+	m := testManifest()
+	m.Config = runConfig{Runner: "node", ProjectDir: ".", Image: nodeImage}
+	m.Failures[0].Name = "test/sum.test.cjs"
+	if err := m.validate(); err != nil {
+		t.Fatal(err)
+	}
+	m.Failures[0].Name = "../outside.test.cjs"
+	if err := m.validate(); err == nil {
+		t.Fatal("Node replay accepted a path outside the recorded project")
+	}
+}
+
+func TestAdapterResults(t *testing.T) {
+	config := runConfig{Runner: "node"}
+	result, err := parseAdapterResults(config, []byte(`{"tests":[
+      {"name":"passes.test.cjs","status":"passed"},
+      {"name":"fails.test.cjs","status":"failed","detail":"Incorrect total"},
+      {"name":"skips.test.cjs","status":"skipped"}
+    ]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.failures) != 1 || result.failures[0].Name != "fails.test.cjs" ||
+		!result.tests["passes.test.cjs"] || result.tests["skips.test.cjs"] {
+		t.Fatalf("unexpected test result: %#v", result)
+	}
+}

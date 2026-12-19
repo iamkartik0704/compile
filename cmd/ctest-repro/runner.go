@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	_ "embed"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -16,7 +18,7 @@ import (
 )
 
 const (
-	maxXML     = 8 << 20
+	maxResults = 8 << 20
 	maxLog     = 64 << 10
 	maxArchive = 512 << 20
 )
@@ -35,9 +37,29 @@ func resolveCommit(ctx context.Context, repo, ref string) (string, error) {
 	return commit, nil
 }
 
-const containerScript = `
+//go:embed adapters/unittest.py
+var pythonAdapter string
+
+//go:embed adapters/node.cjs
+var nodeAdapter string
+
+const unpackSource = `
 mkdir /work/source
 tar --no-same-owner --no-same-permissions -xf - -C /work/source >&2 || exit 20
+`
+
+const pythonScript = unpackSource + `
+cd "/work/source/$1"
+exec python -B -c "$4" "$3"
+`
+
+const nodeScript = unpackSource + `
+cd "/work/source/$1"
+printf '%s\n' "$4" > /tmp/compile-test-adapter.cjs
+exec node /tmp/compile-test-adapter.cjs "$3"
+`
+
+const ctestScript = unpackSource + `
 cmake -S "/work/source/$1" -B /work/build "-DCMAKE_BUILD_TYPE=$2" >&2 || exit 21
 cmake --build /work/build --parallel 2 >&2 || exit 22
 selection=$3
@@ -52,15 +74,15 @@ cat /work/ctest.xml
 exit "$status"
 `
 
-type ctestResult struct {
+type suiteResult struct {
 	failures []failure
 	tests    map[string]bool
 }
 
-func runCTest(ctx context.Context, repo, commit string, config runConfig, selected string) (ctestResult, error) {
+func runSuite(ctx context.Context, repo, commit string, config runConfig, selected string) (suiteResult, error) {
 	archive, err := os.CreateTemp("", "compile-ctest-source-*.tar")
 	if err != nil {
-		return ctestResult{}, err
+		return suiteResult{}, err
 	}
 	defer os.Remove(archive.Name())
 	defer archive.Close()
@@ -69,22 +91,30 @@ func runCTest(ctx context.Context, repo, commit string, config runConfig, select
 	git.Stdout = archive
 	git.Stderr = &limitedBuffer{limit: maxLog}
 	if err := git.Run(); err != nil {
-		return ctestResult{}, fmt.Errorf("cannot archive committed sources: %w", err)
+		return suiteResult{}, fmt.Errorf("cannot archive committed sources: %w", err)
 	}
 	info, err := archive.Stat()
 	if err != nil {
-		return ctestResult{}, err
+		return suiteResult{}, err
 	}
 	if info.Size() > maxArchive {
-		return ctestResult{}, errors.New("the committed source archive exceeds 512 MiB")
+		return suiteResult{}, errors.New("the committed source archive exceeds 512 MiB")
 	}
 	if _, err := archive.Seek(0, 0); err != nil {
-		return ctestResult{}, err
+		return suiteResult{}, err
 	}
 
-	selection := ""
-	if selected != "" {
-		selection = "^" + regexp.QuoteMeta(selected) + "$"
+	script, adapter := ctestScript, ""
+	selection := selected
+	switch config.runnerName() {
+	case "python":
+		script, adapter = pythonScript, pythonAdapter
+	case "node":
+		script, adapter = nodeScript, nodeAdapter
+	default:
+		if selected != "" {
+			selection = "^" + regexp.QuoteMeta(selected) + "$"
+		}
 	}
 	name := "compile-ctest-" + strings.ToLower(rand.Text())
 	docker := exec.CommandContext(ctx, "docker", "run", "--rm", "--interactive",
@@ -95,9 +125,9 @@ func runCTest(ctx context.Context, repo, commit string, config runConfig, select
 		"--tmpfs", "/work:rw,exec,nosuid,nodev,size=2g,mode=1777",
 		"--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=512m,mode=1777",
 		"--env", "HOME=/tmp", "--env", "LANG=C.UTF-8",
-		"--entrypoint", "/bin/sh", config.Image, "-ceu", containerScript, "compile-ctest",
-		config.ProjectDir, config.BuildType, selection)
-	stdout := &limitedBuffer{limit: maxXML}
+		"--entrypoint", "/bin/sh", config.Image, "-ceu", script, "compile-repro",
+		config.ProjectDir, config.BuildType, selection, adapter)
+	stdout := &limitedBuffer{limit: maxResults}
 	stderr := &limitedBuffer{limit: maxLog}
 	docker.Stdout, docker.Stderr, docker.Stdin = stdout, stderr, archive
 	runErr := docker.Run()
@@ -105,22 +135,68 @@ func runCTest(ctx context.Context, repo, commit string, config runConfig, select
 		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = exec.CommandContext(cleanup, "docker", "rm", "--force", name).Run()
-		return ctestResult{}, fmt.Errorf("C++ reproduction stopped: %w", ctx.Err())
+		return suiteResult{}, fmt.Errorf("C++ reproduction stopped: %w", ctx.Err())
 	}
 	if stdout.truncated {
-		return ctestResult{}, errors.New("CTest XML exceeded 8 MiB")
+		return suiteResult{}, errors.New("structured test results exceeded 8 MiB")
 	}
 	if stdout.data.Len() == 0 {
-		return ctestResult{}, fmt.Errorf("Docker, CMake configure/build or CTest reporting failed: %v\n%s", runErr, diagnostic(stderr.data.String()))
+		return suiteResult{}, fmt.Errorf("%s could not produce a test result: %v\n%s", config.runnerLabel(), runErr, diagnostic(stderr.data.String()))
 	}
-	result, err := parseJUnit(stdout.data.Bytes())
+	var result suiteResult
+	if config.runnerName() == "ctest" {
+		result, err = parseJUnit(stdout.data.Bytes())
+	} else {
+		result, err = parseAdapterResults(config, stdout.data.Bytes())
+	}
 	if err != nil {
-		return ctestResult{}, err
+		return suiteResult{}, err
 	}
 	if (runErr == nil) != (len(result.failures) == 0) {
-		return ctestResult{}, fmt.Errorf("CTest exit status and recorded results disagree: %v\n%s", runErr, diagnostic(stderr.data.String()))
+		return suiteResult{}, fmt.Errorf("%s exit status and recorded results disagree: %v\n%s", config.runnerLabel(), runErr, diagnostic(stderr.data.String()))
 	}
 	return result, nil
+}
+
+func parseAdapterResults(config runConfig, raw []byte) (suiteResult, error) {
+	var parsed struct {
+		Tests []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+			Detail string `json:"detail"`
+		} `json:"tests"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return suiteResult{}, fmt.Errorf("read %s results: %w", config.runnerLabel(), err)
+	}
+	result := suiteResult{tests: make(map[string]bool)}
+	for _, item := range parsed.Tests {
+		if !config.validateSelection(item.Name) {
+			return suiteResult{}, fmt.Errorf("%s returned an unsupported selection", config.runnerLabel())
+		}
+		if _, duplicate := result.tests[item.Name]; duplicate {
+			return suiteResult{}, fmt.Errorf("duplicate test result for %q", item.Name)
+		}
+		switch item.Status {
+		case "passed", "skipped":
+			result.tests[item.Name] = item.Status == "passed"
+		case "failed":
+			result.tests[item.Name] = true
+			result.failures = append(result.failures, failure{Name: item.Name, Detail: summarize(item.Detail)})
+		default:
+			return suiteResult{}, fmt.Errorf("invalid test status for %q", item.Name)
+		}
+	}
+	return result.checkRan(config.runnerLabel())
+}
+
+func (result suiteResult) checkRan(runner string) (suiteResult, error) {
+	for _, ran := range result.tests {
+		if ran {
+			return result, nil
+		}
+	}
+	return suiteResult{}, fmt.Errorf("%s did not run any tests", runner)
 }
 
 type junitCase struct {
@@ -138,21 +214,21 @@ type junitCase struct {
 	Diagnostics string    `xml:"system-err"`
 }
 
-func parseJUnit(raw []byte) (ctestResult, error) {
+func parseJUnit(raw []byte) (suiteResult, error) {
 	var suite struct {
 		XMLName xml.Name    `xml:"testsuite"`
 		Cases   []junitCase `xml:"testcase"`
 	}
 	if err := xml.Unmarshal(raw, &suite); err != nil {
-		return ctestResult{}, fmt.Errorf("read CTest JUnit report: %w", err)
+		return suiteResult{}, fmt.Errorf("read CTest JUnit report: %w", err)
 	}
-	result := ctestResult{tests: make(map[string]bool)}
+	result := suiteResult{tests: make(map[string]bool)}
 	for _, test := range suite.Cases {
 		if !validTestName(test.Name) {
-			return ctestResult{}, errors.New("CTest returned an unsupported test name")
+			return suiteResult{}, errors.New("CTest returned an unsupported test name")
 		}
 		if _, duplicate := result.tests[test.Name]; duplicate {
-			return ctestResult{}, fmt.Errorf("CTest returned multiple results named %q", test.Name)
+			return suiteResult{}, fmt.Errorf("CTest returned multiple results named %q", test.Name)
 		}
 		result.tests[test.Name] = test.Skipped == nil && test.Status != "notrun"
 		if !result.tests[test.Name] {
@@ -172,12 +248,7 @@ func parseJUnit(raw []byte) (ctestResult, error) {
 			})
 		}
 	}
-	for _, ran := range result.tests {
-		if ran {
-			return result, nil
-		}
-	}
-	return ctestResult{}, errors.New("CTest did not run any tests")
+	return result.checkRan("CTest")
 }
 
 type limitedBuffer struct {

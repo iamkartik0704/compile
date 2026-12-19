@@ -20,18 +20,64 @@ const maxManifestBytes = 2 << 20
 var pinnedImagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$`)
 
 type runConfig struct {
+	Runner     string `json:"runner,omitempty"`
 	Image      string `json:"image"`
 	ProjectDir string `json:"projectDir"`
-	BuildType  string `json:"buildType"`
+	BuildType  string `json:"buildType,omitempty"`
+}
+
+const (
+	pythonImage = "python@sha256:2250ab58be81eeb3fc8bf1aed26c0cf3f3067a82646d2d769e032613e7432d7f"
+	nodeImage   = "node@sha256:1e2a191da7ef812346099744c3eabe9206ad21fdde53e9c2f5d2eaa76aeb60e0"
+)
+
+func (config runConfig) runnerName() string {
+	if config.Runner == "" {
+		return "ctest"
+	}
+	return config.Runner
+}
+
+func (config runConfig) defaultImage() string {
+	switch config.runnerName() {
+	case "python":
+		return pythonImage
+	case "node":
+		return nodeImage
+	case "ctest":
+		return defaultImage
+	default:
+		return ""
+	}
+}
+
+func (config runConfig) runnerLabel() string {
+	switch config.runnerName() {
+	case "python":
+		return "Python unittest"
+	case "node":
+		return "Node.js"
+	default:
+		return "CTest"
+	}
 }
 
 func (config runConfig) validate() error {
+	if config.defaultImage() == "" {
+		return errors.New("choose ctest, python or node for the test runner")
+	}
 	if len(config.Image) > 512 || !pinnedImagePattern.MatchString(config.Image) {
 		return errors.New("use an image reference pinned by a SHA-256 digest")
 	}
 	if !fs.ValidPath(config.ProjectDir) || len(config.ProjectDir) > 512 ||
 		strings.ContainsRune(config.ProjectDir, '\\') || strings.ContainsFunc(config.ProjectDir, unicode.IsControl) {
 		return errors.New("project directory must be a clean path relative to the Git checkout")
+	}
+	if config.runnerName() != "ctest" {
+		if config.BuildType != "" {
+			return errors.New("build type is available for CTest only")
+		}
+		return nil
 	}
 	switch config.BuildType {
 	case "Debug", "Release", "RelWithDebInfo", "MinSizeRel":
@@ -58,6 +104,18 @@ func validTestName(name string) bool {
 	return strings.TrimSpace(name) != "" && len(name) <= 512 && !strings.ContainsFunc(name, unicode.IsControl)
 }
 
+func (config runConfig) validateSelection(name string) bool {
+	if !validTestName(name) {
+		return false
+	}
+	if config.runnerName() == "node" {
+		return fs.ValidPath(name) && name != "." && !strings.ContainsRune(name, '\\')
+	}
+	return true
+}
+
+func (m manifest) RunnerLabel() string { return m.Config.runnerLabel() }
+
 func (m manifest) validate() error {
 	if m.Version != 1 || m.Platform != platform || !commitPattern.MatchString(m.Commit) {
 		return errors.New("expected a version 1 Linux x64 replay with a full Git commit")
@@ -71,7 +129,7 @@ func (m manifest) validate() error {
 
 	seen := make(map[string]bool, len(m.Failures))
 	for _, failed := range m.Failures {
-		if !validTestName(failed.Name) || seen[failed.Name] || len(failed.Detail) > 4096 {
+		if !m.Config.validateSelection(failed.Name) || seen[failed.Name] || len(failed.Detail) > 4096 {
 			return errors.New("the bundle contains invalid or duplicate test details")
 		}
 		seen[failed.Name] = true
@@ -165,7 +223,7 @@ var reportTemplate = template.Must(template.New("report").Parse(`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>C++ CI failure · Compile</title>
+<title>CI failure · Compile</title>
 <style>
   :root { color-scheme: dark; background: #11161c; color: #eaf1f2; font: 16px/1.55 system-ui, sans-serif; }
   * { box-sizing: border-box; }
@@ -187,8 +245,8 @@ var reportTemplate = template.Must(template.New("report").Parse(`<!doctype html>
 </style>
 </head>
 <body><main>
-  <header><p class="brand">Compile</p><h1>C++ CI failure report</h1><p>Recorded CTest results and the matching build environment.</p></header>
-  <section><h2>Failed tests</h2>
+  <header><p class="brand">Compile</p><h1>CI failure report</h1><p>Recorded failures and the matching test environment.</p></header>
+  <section><h2>Failed selections</h2>
     <ol>{{range .Failures}}<li><code>{{.Name}}</code>{{if .Detail}}<pre>{{.Detail}}</pre>{{end}}</li>{{end}}</ol>
   </section>
   <section><h2>Environment</h2>
@@ -196,14 +254,15 @@ var reportTemplate = template.Must(template.New("report").Parse(`<!doctype html>
       <dt>Git commit</dt><dd><code>{{.Commit}}</code></dd>
       <dt>Platform</dt><dd><code>{{.Platform}}</code></dd>
       <dt>Project</dt><dd><code>{{.Config.ProjectDir}}</code></dd>
-      <dt>Build type</dt><dd><code>{{.Config.BuildType}}</code></dd>
+      <dt>Runner</dt><dd>{{.RunnerLabel}}</dd>
+      {{if .Config.BuildType}}<dt>Build type</dt><dd><code>{{.Config.BuildType}}</code></dd>{{end}}
       <dt>Image digest</dt><dd><code>{{.Config.Image}}</code></dd>
     </dl>
   </section>
   <section><h2>Rerun the first failure</h2>
     <p>In your trusted clone, point the Compile CTest CLI at the downloaded manifest.</p>
     <pre>compile-ctest-repro replay --bundle ./compile-ctest-repro/repro.json</pre>
-    <p>Use <code>--test</code> to choose a different test listed above. Custom images require the same independently verified <code>--image</code> value.</p>
+    <p>Use <code>--test</code> to choose a different selection listed above. Custom images require the same independently verified <code>--image</code> value.</p>
   </section>
 </main></body>
 </html>
