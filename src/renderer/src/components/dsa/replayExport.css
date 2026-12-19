@@ -1,0 +1,82 @@
+.dsa-replay-trigger,
+.dsa-replay-dialog button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: 1px solid var(--border-base);
+  border-radius: 6px;
+  padding: 0.45rem 0.75rem;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsa-replay-trigger {
+  font-size: 12px;
+  white-space: nowrap;
+  --wails-draggable: no-drag;
+  -webkit-app-region: no-drag;
+}
+
+.dsa-replay-trigger:disabled,
+.dsa-replay-dialog button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dsa-replay-trigger:focus-visible,
+.dsa-replay-dialog :focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.dsa-replay-dialog {
+  box-sizing: border-box;
+  width: min(36rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: 1.35rem;
+  border: 1px solid var(--border-base);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: 13px/1.55 Inter, system-ui, sans-serif;
+}
+
+.dsa-replay-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.dsa-replay-dialog h2 { margin: 0; font-size: 1.2rem; color: var(--text-bright); }
+.dsa-replay-dialog p { margin: 0.55rem 0 1rem; color: var(--text-muted); }
+.dsa-replay-dialog label { display: block; margin-bottom: 0.3rem; font-weight: 600; }
+.dsa-replay-dialog label span { color: var(--text-muted); font-weight: normal; }
+
+.dsa-replay-dialog textarea,
+.dsa-replay-dialog pre {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--border-base);
+  border-radius: 6px;
+  padding: 0.65rem;
+  background: var(--bg-deep);
+  color: var(--text-primary);
+  font: 12px/1.55 monospace;
+}
+
+.dsa-replay-dialog textarea { resize: vertical; }
+.dsa-replay-dialog pre { max-height: 15rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dsa-replay-dialog summary { cursor: pointer; }
+.dsa-replay-dialog .dsa-replay-error { color: var(--accent-rose, #ef4444); }
+
+.dsa-replay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.dsa-replay-dialog .dsa-replay-primary {
+  border-color: var(--accent-color);
+  background: var(--accent-color);
+  color: var(--accent-text);
+}

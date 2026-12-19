@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>C++ Replay · Compile</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 15px/1.55 system-ui, sans-serif;
+      background: #11151a;
+      color: #eaf1f2;
+      --muted: #a5b4ba;
+      --accent: #8ce3d0;
+      --surface: #171e24;
+      --line: #303d45;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: clamp(1rem, 4vw, 3rem); }
+    main { max-width: 76rem; margin: 0 auto; }
+    h1, h2, p { margin: 0; }
+    h1 { margin-top: 0.15rem; font-size: clamp(1.6rem, 4vw, 2.45rem); letter-spacing: -0.035em; }
+    h2 { font-size: 0.94rem; font-weight: 650; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.15rem; }
+    .quiet { color: var(--muted); }
+    .product { font-size: 0.83rem; color: var(--accent); font-weight: 650; }
+    .section { border: 1px solid var(--line); border-radius: 0.75rem; background: var(--surface); min-width: 0; }
+    .controls, .section-title { display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; padding: 0.8rem 1rem; }
+    .section-title { border-bottom: 1px solid var(--line); }
+    .section-title span { margin-left: auto; font-size: 0.83rem; }
+    button, .open-file {
+      font: inherit; font-size: 0.88rem; color: inherit; background: #222e36;
+      border: 1px solid #41525c; padding: 0.4rem 0.7rem; border-radius: 0.45rem; cursor: pointer;
+    }
+    button:disabled { cursor: default; opacity: 0.5; }
+    button:hover:not(:disabled), .open-file:hover { background: #2e3e47; }
+    :focus-visible, .open-file:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .open-file { position: relative; white-space: nowrap; }
+    .open-file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+    .controls input { flex: 1 1 8rem; min-width: 0; accent-color: var(--accent); }
+    #progress { font-variant-numeric: tabular-nums; min-width: 6.5rem; }
+    #partial { margin: 0 1rem 0.8rem; color: #f6ca8c; }
+    #error { margin-bottom: 1rem; color: #ffb0a8; }
+    .empty { padding: 1.3rem; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 1rem; margin-top: 1rem; }
+    .summary { display: grid; gap: 1rem; align-content: start; min-width: 0; }
+    .scroll { overflow: auto; max-height: min(60vh, 34rem); }
+    .scroll:focus-visible { outline-offset: -2px; }
+    .source { margin: 0; padding: 0.6rem 0 0.6rem 3.8rem; position: relative; font: 0.85rem/1.7 ui-monospace, monospace; }
+    .source li { padding-inline: 0.6rem 1rem; white-space: pre; min-width: max-content; }
+    .source li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .source li[aria-current] { background: #233c3c; box-shadow: inset 3px 0 var(--accent); }
+    pre { margin: 0; padding: 0.8rem 1rem; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.84rem/1.6 ui-monospace, monospace; }
+    .output details { padding: 0.6rem 1rem; border-top: 1px solid var(--line); }
+    .output details pre { padding-inline: 0; }
+    details summary { cursor: pointer; color: var(--muted); }
+    [hidden] { display: none !important; }
+    @media (max-width: 46rem) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p class="product">Compile</p>
+        <h1>C++ Replay</h1>
+        <p class="quiet">Read-only playback of a recorded run.</p>
+      </div>
+      <label class="open-file">Open replay JSON<input id="open-replay" type="file" accept=".json,application/json" aria-label="Open replay JSON"></label>
+    </header>
+    <p id="error" role="alert" hidden></p>
+    <p id="empty" class="section empty">Open a C++ replay JSON file exported from Compile.</p>
+
+    <section id="replay" hidden aria-label="Recorded C++ run">
+      <div class="section">
+        <div class="controls" aria-label="Playback controls">
+          <button id="previous" type="button">Previous</button>
+          <button id="play" type="button">Play</button>
+          <button id="next" type="button">Next</button>
+          <input id="step" type="range" min="0" max="0" value="0" aria-label="Recorded step">
+          <span id="progress" class="quiet" aria-live="polite"></span>
+        </div>
+        <p id="partial" hidden>Partial trace. The run stopped or the capture limit was reached, so output may be incomplete.</p>
+      </div>
+      <div class="layout">
+        <section class="section" aria-labelledby="source-title">
+          <div class="section-title"><h2 id="source-title">Source</h2><span id="location" class="quiet"></span></div>
+          <div id="source-scroll" class="scroll" tabindex="0" aria-label="Recorded source code"><ol id="code" class="source"></ol></div>
+        </section>
+        <div class="summary">
+          <section class="section" aria-labelledby="variables-title">
+            <div class="section-title"><h2 id="variables-title">Variables</h2><span id="event" class="quiet"></span></div>
+            <pre id="variables" class="scroll" tabindex="0" aria-label="Recorded variables"></pre>
+            <div id="stack-panel" class="output" hidden><details><summary>Call stack</summary><pre id="stack"></pre></details></div>
+            <div id="state-panel" class="output" hidden><details><summary>Data structure state</summary><pre id="state"></pre></details></div>
+          </section>
+          <section class="section" aria-labelledby="args-title">
+            <div class="section-title"><h2 id="args-title">Input arguments</h2><span id="inferred" class="quiet" hidden>AI-inferred</span></div>
+            <pre id="args" class="scroll" tabindex="0" aria-label="Recorded input arguments"></pre>
+          </section>
+          <section class="section output" aria-labelledby="output-title">
+            <div class="section-title"><h2 id="output-title">Actual output</h2><span id="exit-code" class="quiet"></span></div>
+            <pre id="actual" class="scroll" tabindex="0" aria-label="Recorded output"></pre>
+            <details id="expected-panel" open hidden><summary>Expected output</summary><pre id="expected"></pre></details>
+            <details id="diagnostics-panel" hidden><summary>Diagnostics</summary><pre id="diagnostics"></pre></details>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="application/json" id="replay-data">null</script>
+  <script>
+    'use strict';
+
+    const maxBytes = 2 * 1024 * 1024;
+    const byId = (id) => document.getElementById(id);
+    const fileInput = byId('open-replay');
+    const error = byId('error');
+    const code = byId('code');
+    const sourceScroll = byId('source-scroll');
+    const slider = byId('step');
+    const previous = byId('previous');
+    const next = byId('next');
+    const play = byId('play');
+    let replay;
+    let stepIndex = 0;
+    let activeLine;
+    let timer;
+    let importId = 0;
+
+    const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+    function readReplay(text) {
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error('The selected file is not valid JSON.');
+      }
+      if (!isRecord(data) || data.format !== 'compile-replay' || data.language !== 'cpp' || data.version !== 1) {
+        throw new Error('Choose a version 1 C++ replay exported from Compile.');
+      }
+      const { source, frames, input, output } = data;
+      if (typeof source !== 'string' || source.split('\n').length > 4000 ||
+          !Array.isArray(frames) || frames.length < 1 || frames.length > 200 ||
+          !isRecord(input) || !Array.isArray(input.args) || typeof input.inferred !== 'boolean' ||
+          !isRecord(output) || typeof output.actual !== 'string' || typeof output.diagnostics !== 'string' ||
+          (output.expected !== null && typeof output.expected !== 'string') ||
+          (output.exitCode !== null && !Number.isSafeInteger(output.exitCode)) ||
+          typeof data.truncated !== 'boolean' ||
+          frames.some((frame) => !isRecord(frame) || typeof frame.event !== 'string' ||
+            !isRecord(frame.variables) || !Object.hasOwn(frame, 'state') || !Array.isArray(frame.callStack) ||
+            (frame.line !== null && (!Number.isSafeInteger(frame.line) || frame.line < 1)))) {
+        throw new Error('This replay is incomplete or exceeds the viewer limits.');
+      }
+      return data;
+    }
+
+    function displayValue(value) {
+      // Keep visual formatting bounded for deeply nested or very large snapshots.
+      const depth = new WeakMap();
+      let rendered = 0;
+      const formatted = JSON.stringify(value, function (key, child) {
+        rendered++;
+        if (rendered > 4000) return undefined;
+        if (child !== null && typeof child === 'object') {
+          const level = (depth.get(this) || 0) + 1;
+          if (level > 16) return '[nested value]';
+          depth.set(child, level);
+        }
+        return child;
+      }, 2);
+      return formatted.length > 120000 ? formatted.slice(0, 120000) + '\n[Display shortened]' : formatted;
+    }
+
+    function stop() {
+      clearInterval(timer);
+      timer = undefined;
+      play.textContent = 'Play';
+    }
+
+    function showStep(index) {
+      stepIndex = index;
+      const frame = replay.frames[index];
+      previous.disabled = index === 0;
+      next.disabled = index === replay.frames.length - 1;
+      slider.value = index;
+      slider.setAttribute('aria-valuetext', 'Step ' + (index + 1) + ' of ' + replay.frames.length);
+      byId('progress').textContent = (index + 1) + ' / ' + replay.frames.length;
+      byId('event').textContent = frame.event.replaceAll('_', ' ');
+      byId('variables').textContent = Object.keys(frame.variables).length ? displayValue(frame.variables) : 'No variables captured.';
+      byId('stack-panel').hidden = frame.callStack.length === 0;
+      byId('stack').textContent = frame.callStack.length ? displayValue(frame.callStack) : '';
+      byId('state-panel').hidden = frame.state === null;
+      byId('state').textContent = frame.state === null ? '' : displayValue(frame.state);
+      activeLine?.removeAttribute('aria-current');
+      activeLine = frame.line === null ? null : code.children[frame.line - 1];
+      byId('location').textContent = activeLine ? 'Line ' + frame.line : 'Line unavailable';
+      if (activeLine) {
+        activeLine.setAttribute('aria-current', 'step');
+        const top = activeLine.offsetTop;
+        if (top < sourceScroll.scrollTop || top + activeLine.offsetHeight > sourceScroll.scrollTop + sourceScroll.clientHeight) {
+          sourceScroll.scrollTop = Math.max(0, top - sourceScroll.clientHeight / 3);
+        }
+      }
+      if (next.disabled) stop();
+    }
+
+    function openReplay(data) {
+      stop();
+      replay = data;
+      const lines = document.createDocumentFragment();
+      for (const sourceLine of data.source.split('\n')) {
+        const line = document.createElement('li');
+        line.textContent = sourceLine || ' ';
+        lines.append(line);
+      }
+      code.replaceChildren(lines);
+      activeLine = null;
+      sourceScroll.scrollTop = 0;
+      byId('args').textContent = displayValue(data.input.args);
+      byId('inferred').hidden = !data.input.inferred;
+      byId('actual').textContent = data.output.actual || 'No output captured.';
+      byId('expected-panel').hidden = data.output.expected === null;
+      byId('expected').textContent = data.output.expected ?? '';
+      byId('diagnostics-panel').hidden = !data.output.diagnostics;
+      byId('diagnostics').textContent = data.output.diagnostics;
+      byId('exit-code').textContent = data.output.exitCode === null ? '' : 'Exit code ' + data.output.exitCode;
+      byId('partial').hidden = !data.truncated;
+      byId('empty').hidden = true;
+      byId('replay').hidden = false;
+      slider.max = data.frames.length - 1;
+      slider.disabled = data.frames.length === 1;
+      play.disabled = data.frames.length === 1;
+      showStep(0);
+    }
+
+    function useStep(index) {
+      stop();
+      showStep(index);
+    }
+
+    previous.addEventListener('click', () => useStep(stepIndex - 1));
+    next.addEventListener('click', () => useStep(stepIndex + 1));
+    slider.addEventListener('input', () => useStep(Number(slider.value)));
+    play.addEventListener('click', () => {
+      if (timer) {
+        stop();
+        return;
+      }
+      if (stepIndex === replay.frames.length - 1) showStep(0);
+      play.textContent = 'Pause';
+      timer = setInterval(() => showStep(stepIndex + 1), 650);
+    });
+
+    function showError(failure) {
+      error.textContent = failure.message;
+      error.hidden = false;
+    }
+
+    fileInput.addEventListener('change', async () => {
+      const id = ++importId;
+      const file = fileInput.files[0];
+      fileInput.value = '';
+      if (!file) return;
+      error.hidden = true;
+      try {
+        if (file.size > maxBytes) throw new Error('Choose a replay JSON file smaller than 2 MiB.');
+        const text = await file.text();
+        if (id === importId) openReplay(readReplay(text));
+      } catch (failure) {
+        if (id === importId) showError(failure);
+      }
+    });
+
+    const embedded = byId('replay-data').textContent;
+    if (embedded !== 'null') {
+      try {
+        openReplay(readReplay(embedded));
+      } catch (failure) {
+        showError(failure);
+      }
+    }
+  </script>
+</body>
+</html>

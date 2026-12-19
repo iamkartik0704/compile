@@ -908,6 +908,8 @@ export function installWailsApiBridge() {
       }
     },
 
+    exportCppReplay: (format, content) => ToolsService.ExportCppReplay(format, content),
+
     // DSA Explainer Runner (Live — backed by Go ToolsService)
     runInstrumentedCode: async (payload = {}) => {
       try {
