@@ -65,6 +65,39 @@ The bundle selects the runner automatically. Use an explicit path to the executa
 
 Replay uses committed sources and leaves working-tree edits out of that run. Tests run with no Docker socket, no host project mounts, and no inherited host secrets. Use trusted repositories and images. Projects that need Git submodules, Git LFS assets, private credentials, host devices, or network services need a separate setup. A repeat failure establishes that the selected test or file failed again. It does not establish that the causes match.
 
+## Give an AI agent access to a replay
+
+The CLI can run as a local Model Context Protocol (MCP) server. Configure an MCP-capable coding agent with the executable and a trusted checkout and replay bundle. Each server session is scoped to that checkout and bundle.
+
+- `inspect_ci_replay` lists the recorded commit, runner, image and failures. Pass a recorded `test` name to inspect just that selection.
+- `replay_failed_test` reruns a recorded selection inside the pinned container and reports `reproduced` or `passed`. Omitting `test` selects the first failure.
+
+For a client that supports `mcp.json`, use absolute paths. Substitute the executable for your platform.
+
+```json
+{
+  "mcpServers": {
+    "compile-ci-repro": {
+      "command": "/absolute/path/to/compile-ctest-repro",
+      "args": ["mcp", "--repo", "/absolute/path/to/checkout", "--bundle", "/absolute/path/to/repro.json"]
+    }
+  }
+}
+```
+
+In Codex, you can use this configuration instead:
+
+```toml
+[mcp_servers.compile_ci_repro]
+command = "/absolute/path/to/compile-ctest-repro"
+args = ["mcp", "--repo", "/absolute/path/to/checkout", "--bundle", "/absolute/path/to/repro.json"]
+tool_timeout_sec = 960
+```
+
+For a custom container, include the independently trusted `--image` digest in the arguments. Add `--include-output` only when you want the client to receive diagnostic excerpts. With that flag, inspection shows captured diagnostics for a specifically named test, and replay returns new diagnostics for that test. An AI host may pass those excerpts to its model. Restart the MCP server after changing the bundle or configuration. [Codex MCP configuration](https://developers.openai.com/codex/mcp)
+
+Ask the agent to inspect the CI replay, rerun the recorded failure, and tell you whether it reproduced.
+
 ## Try an example locally
 
 After checking out this branch and building the CLI, run:

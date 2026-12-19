@@ -31,6 +31,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Fprintln(stdout, "compile-ctest-repro capture [--runner ctest|python|node] [--repo .] [--project-dir .] [--out compile-ctest-repro]")
 		fmt.Fprintln(stdout, "compile-ctest-repro replay --bundle compile-ctest-repro/repro.json [--repo .] [--test NAME]")
+		fmt.Fprintln(stdout, "compile-ctest-repro mcp --repo PATH --bundle PATH [--include-output]")
 		return 0
 	}
 
@@ -41,6 +42,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		code, err = capture(ctx, args[1:], stdout, stderr)
 	case "replay":
 		code, err = replay(ctx, args[1:], stdout, stderr)
+	case "mcp":
+		err = serveAgent(ctx, args[1:], stderr)
 	default:
 		err = fmt.Errorf("unknown command %q; use --help", args[0])
 	}
@@ -126,46 +129,81 @@ func replay(ctx context.Context, args []string, stdout, stderr io.Writer) (int, 
 	if err != nil {
 		return 0, err
 	}
-	trustedImage := *image
-	if trustedImage == "" {
-		trustedImage = metadata.Config.defaultImage()
-	}
-	if metadata.Config.Image != trustedImage {
-		return 0, errors.New("the bundle uses a different image; verify its source and pass the exact trusted digest with --image")
-	}
-	selected := *test
-	if selected == "" {
-		selected = metadata.Failures[0].Name
-	}
-	if !hasFailure(metadata.Failures, selected) {
-		return 0, errors.New("choose a failed selection listed in the bundle")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
-	defer cancel()
-	if _, err := resolveCommit(ctx, *repo, metadata.Commit); err != nil {
+	if err := checkReplayImage(metadata, *image); err != nil {
 		return 0, err
 	}
-	result, err := runSuite(ctx, *repo, metadata.Commit, metadata.Config, selected)
+	selected, err := selectFailure(metadata, *test)
 	if err != nil {
 		return 0, err
 	}
-	if hasFailure(result.failures, selected) {
-		fmt.Fprintf(stdout, "%q failed again at commit %s.\n", selected, metadata.Commit)
-		for _, failed := range result.failures {
-			if failed.Name == selected && failed.Detail != "" {
-				fmt.Fprintln(stdout, diagnostic(failed.Detail))
-			}
+	result, err := runReplay(ctx, *repo, metadata, selected)
+	if err != nil {
+		return 0, err
+	}
+	if result.Status == "reproduced" {
+		fmt.Fprintf(stdout, "%q failed again at commit %s.\n", result.Test, result.Commit)
+		if result.Detail != "" {
+			fmt.Fprintln(stdout, diagnostic(result.Detail))
 		}
 		return exitTestFailed, nil
 	}
+	fmt.Fprintf(stdout, "%q passed this time. The recorded failure did not reproduce.\n", result.Test)
+	return exitNotReproduced, nil
+}
+
+type replayOutcome struct {
+	Test   string `json:"test"`
+	Commit string `json:"commit"`
+	Status string `json:"status"`
+	Detail string `json:"detail,omitempty"`
+}
+
+func checkReplayImage(metadata manifest, image string) error {
+	if image == "" {
+		image = metadata.Config.defaultImage()
+	}
+	if metadata.Config.Image != image {
+		return errors.New("the bundle uses a different image; verify its source and pass the exact trusted digest with --image")
+	}
+	return nil
+}
+
+func selectFailure(metadata manifest, selected string) (string, error) {
+	if selected == "" {
+		return metadata.Failures[0].Name, nil
+	}
+	if !hasFailure(metadata.Failures, selected) {
+		return "", errors.New("choose a failed selection listed in the bundle")
+	}
+	return selected, nil
+}
+
+func runReplay(ctx context.Context, repo string, metadata manifest, selected string) (replayOutcome, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	if _, err := resolveCommit(ctx, repo, metadata.Commit); err != nil {
+		return replayOutcome{}, err
+	}
+	result, err := runSuite(ctx, repo, metadata.Commit, metadata.Config, selected)
+	if err != nil {
+		return replayOutcome{}, err
+	}
+	outcome := replayOutcome{Test: selected, Commit: metadata.Commit}
+	for _, failed := range result.failures {
+		if failed.Name == selected {
+			outcome.Status = "reproduced"
+			outcome.Detail = failed.Detail
+			return outcome, nil
+		}
+	}
 	if !result.tests[selected] {
-		return 0, fmt.Errorf("%s did not run the recorded selection %q", metadata.Config.runnerLabel(), selected)
+		return replayOutcome{}, fmt.Errorf("%s did not run the recorded selection %q", metadata.Config.runnerLabel(), selected)
 	}
 	if len(result.failures) > 0 {
-		return 0, errors.New("a different test or fixture failed before the recorded failure could be reproduced")
+		return replayOutcome{}, errors.New("a different test or fixture failed before the recorded failure could be reproduced")
 	}
-	fmt.Fprintf(stdout, "%q passed this time. The recorded failure did not reproduce.\n", selected)
-	return exitNotReproduced, nil
+	outcome.Status = "passed"
+	return outcome, nil
 }
 
 func parseOptions(cli *flag.FlagSet, args []string) error {

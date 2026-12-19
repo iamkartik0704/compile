@@ -99,6 +99,14 @@ jobs:
           test "$status" -eq 1
           grep -F 'Expected 8, got 7' "$RUNNER_TEMP/replay.txt"
           test -s output/ci-repro/report.html
+      - name: Exercise the AI agent harness over MCP
+        shell: bash
+        run: |
+          set -euo pipefail
+          export COMPILE_MCP_TEST_BINARY="$RUNNER_TEMP/compile-ctest-repro"
+          export COMPILE_MCP_TEST_REPO="$GITHUB_WORKSPACE"
+          export COMPILE_MCP_TEST_BUNDLE="$GITHUB_WORKSPACE/output/ci-repro/repro.json"
+          go test ./cmd/ctest-repro -run '^TestAgentReplayProcess$' -v
 
   package:
     name: Test the CLI and package downloads
