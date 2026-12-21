@@ -9,10 +9,22 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as ai$0 from "../ai/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as workspaceagent$0 from "../workspaceagent/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * @param {string} workspace
+ * @param {workspaceagent$0.Edit} edit
+ * @returns {$CancellablePromise<void>}
+ */
+export function ApplyWorkspaceEdit(workspace, edit) {
+    return $Call.ByID(3937381002, workspace, edit);
+}
 
 /**
  * @param {string} defaultFilename
@@ -78,11 +90,24 @@ export function ReadImageBase64(filePath) {
 }
 
 /**
+ * @param {string} id
+ * @param {string} workspace
+ * @param {workspaceagent$0.Request} request
+ * @param {ai$0.PromptConfig} cfg
+ * @returns {$CancellablePromise<workspaceagent$0.Result>}
+ */
+export function RunWorkspaceTask(id, workspace, request, cfg) {
+    return $Call.ByID(2365554704, id, workspace, request, cfg).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType7($result);
+    }));
+}
+
+/**
  * @returns {$CancellablePromise<$models.SelectFilesResult>}
  */
 export function SelectFilesForChat() {
     return $Call.ByID(23004487).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType7($result);
+        return $$createType8($result);
     }));
 }
 
@@ -93,7 +118,7 @@ export function SelectFilesForChat() {
  */
 export function SendAIPrompt(prompt, cfg) {
     return $Call.ByID(4048713621, prompt, cfg).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType8($result);
+        return $$createType9($result);
     }));
 }
 
@@ -104,7 +129,7 @@ export function SendAIPrompt(prompt, cfg) {
  */
 export function SendInlineAIPrompt(prompt, cfg) {
     return $Call.ByID(590506528, prompt, cfg).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType8($result);
+        return $$createType9($result);
     }));
 }
 
@@ -115,7 +140,7 @@ export function SendInlineAIPrompt(prompt, cfg) {
  */
 export function StreamAIDebugger(prompt, cfg) {
     return $Call.ByID(4029559230, prompt, cfg).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType9($result);
+        return $$createType10($result);
     }));
 }
 
@@ -127,6 +152,7 @@ const $$createType3 = ai$0.ProviderModel.createFrom;
 const $$createType4 = $Create.Array($$createType3);
 const $$createType5 = $Create.Map($Create.Any, $$createType4);
 const $$createType6 = ai$0.ImageBase64Result.createFrom;
-const $$createType7 = $models.SelectFilesResult.createFrom;
-const $$createType8 = ai$0.PromptResult.createFrom;
-const $$createType9 = ai$0.DebuggerResult.createFrom;
+const $$createType7 = workspaceagent$0.Result.createFrom;
+const $$createType8 = $models.SelectFilesResult.createFrom;
+const $$createType9 = ai$0.PromptResult.createFrom;
+const $$createType10 = ai$0.DebuggerResult.createFrom;

@@ -2,11 +2,15 @@ package wailsapp
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"compile-sidecar/internal/ai"
 	"compile-sidecar/internal/keyring"
+	"compile-sidecar/internal/workspaceagent"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -24,11 +28,12 @@ type ExportChatResult struct {
 }
 
 type AIService struct {
-	client *ai.Client
-	getApp func() *application.App
+	client    *ai.Client
+	getApp    func() *application.App
+	workspace func() string
 }
 
-func NewAIService(store *keyring.Store, getApp func() *application.App) *AIService {
+func NewAIService(store *keyring.Store, getApp func() *application.App, workspace func() string) *AIService {
 	client := ai.NewClient(
 		store,
 		func(eventName, chunk string) {
@@ -43,13 +48,52 @@ func NewAIService(store *keyring.Store, getApp func() *application.App) *AIServi
 		},
 	)
 	return &AIService{
-		client: client,
-		getApp: getApp,
+		client:    client,
+		getApp:    getApp,
+		workspace: workspace,
 	}
 }
 
 func (s *AIService) SendAIPrompt(ctx context.Context, prompt string, cfg ai.PromptConfig) ai.PromptResult {
 	return s.client.SendPrompt(ctx, prompt, cfg)
+}
+
+func (s *AIService) RunWorkspaceTask(ctx context.Context, id, workspace string, request workspaceagent.Request, cfg ai.PromptConfig) (workspaceagent.Result, error) {
+	root := s.workspace()
+	if !sameWorkspace(workspace, root) {
+		return workspaceagent.Result{}, errors.New("the active workspace changed")
+	}
+	if cfg.Model == "" || cfg.Model == "auto" {
+		cfg.Model = s.client.ResolveAutoMode(request.Task)
+	}
+	complete := func(ctx context.Context, prompt string) (string, error) {
+		return s.client.CompleteWorkspaceStep(ctx, prompt, cfg)
+	}
+	progress := func(step workspaceagent.Progress) {
+		if app := s.getApp(); app != nil {
+			app.Event.Emit("workspace-task-progress", id, step)
+		}
+	}
+	return workspaceagent.Run(ctx, root, request, complete, progress)
+}
+
+func (s *AIService) ApplyWorkspaceEdit(workspace string, edit workspaceagent.Edit) error {
+	root := s.workspace()
+	if !sameWorkspace(workspace, root) {
+		return errors.New("reopen the workspace that owns this proposal")
+	}
+	return workspaceagent.Apply(root, edit)
+}
+
+func sameWorkspace(requested, active string) bool {
+	if requested == "" || active == "" {
+		return false
+	}
+	requested = filepath.Clean(requested)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(requested, active)
+	}
+	return requested == active
 }
 
 func (s *AIService) SendInlineAIPrompt(ctx context.Context, prompt string, cfg ai.PromptConfig) ai.PromptResult {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -279,6 +280,43 @@ func (c *Client) GetCompletion(ctx context.Context, prompt string, cfg PromptCon
 		return CompletionResult{Success: false, Error: err.Error()}
 	}
 	return CompletionResult{Success: true, Text: sb.String()}
+}
+
+// CompleteWorkspaceStep collects a single tool response without streaming it
+// into chat or applying the autocomplete-specific comment filter.
+func (c *Client) CompleteWorkspaceStep(ctx context.Context, prompt string, cfg PromptConfig) (string, error) {
+	model := strings.TrimSpace(cfg.Model)
+	if model == "" || model == "auto" {
+		model = c.ResolveAutoMode(prompt)
+	}
+	cfg.Images = nil
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var output strings.Builder
+	tooLarge := false
+	_, err := c.routeToProvider(ctx, model, prompt, cfg, func(chunk string) {
+		if output.Len()+len(chunk) > 64<<10 {
+			tooLarge = true
+			cancel()
+		}
+		if !tooLarge {
+			output.WriteString(chunk)
+		}
+	})
+	if tooLarge {
+		return "", errors.New("the model response exceeds 64 KiB; try a smaller workspace task")
+	}
+	if err != nil {
+		return "", err
+	}
+	text := output.String()
+	if strings.HasPrefix(text, "// ⚠️") {
+		return "", errors.New(strings.TrimSpace(strings.TrimPrefix(strings.SplitN(text, "\n", 2)[0], "// ⚠️")))
+	}
+	if strings.HasPrefix(text, "// ℹ️") {
+		return "", errors.New("choose a configured AI provider to run workspace tasks")
+	}
+	return text, nil
 }
 
 func (c *Client) StreamDebugger(ctx context.Context, prompt string, cfg PromptConfig) DebuggerResult {
