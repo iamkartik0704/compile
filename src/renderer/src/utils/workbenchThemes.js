@@ -44,6 +44,7 @@ export const THEME_EXTENSIONS = WORKBENCH_THEMES.map(theme => ({
 }))
 
 export function resolveThemeId(themeId) {
+  if (themeId === '4d453337') return SIGNATURE_THEME.id
   return WORKBENCH_THEMES.some(theme => theme.id === themeId) ? themeId : DEFAULT_THEME
 }
 

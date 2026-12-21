@@ -18,9 +18,16 @@ test('every theme is bundled as an independently selectable extension', () => {
   assert.equal(resolveThemeId(undefined), DEFAULT_THEME)
 })
 
-const sheets = ['themes.css', 'signature-theme.css'].map(file =>
-  readFileSync(new URL(`../src/renderer/src/assets/${file}`, import.meta.url), 'utf8')
-).join('\n')
+test('saved green theme selections resolve to the renamed theme extension', () => {
+  const themeId = resolveThemeId('4d453337')
+  assert.equal(themeId, '0x43423035')
+  const enabledThemes = activateThemeExtensions(THEME_EXTENSIONS, themeId).filter(extension => extension.enabled)
+  assert.deepEqual(enabledThemes.map(extension => [extension.id, extension.name]), [
+    ['theme-0x43423035', '0x43423035']
+  ])
+})
+
+const sheets = readFileSync(new URL('../src/renderer/src/assets/themes.css', import.meta.url), 'utf8')
 
 function luminance(color) {
   const channel = color.slice(1).match(/../g).map(hex => parseInt(hex, 16) / 255)

@@ -34,8 +34,6 @@ import './assets/sidebar.css'
 import './assets/editor.css'
 import './assets/themes.css'
 import './assets/workbench.css'
-import './assets/signature-theme.css'
-import { SIGNATURE_THEME, signatureMono } from './utils/signatureTheme'
 import { workbenchPrismTheme } from './utils/workbenchSyntax'
 import { useShortcutStore, normalizeEventToKeys, keysToString, defaultShortcuts } from './store/shortcutStore'
 import { scanWorkspaceForDiagnostics } from './services/workspaceDiagnosticsScanner'
@@ -1321,7 +1319,6 @@ the new code
 
   const [sidebarWidth, setSidebarWidth] = useState(260)
   const { activePanel, setActivePanel, activeTheme, extensions, autoSave, setAutoSave } = useAppStore()
-  const isSignatureTheme = activeTheme === SIGNATURE_THEME.id
   const prismTheme = workbenchPrismTheme(activeTheme)
   const isLiveServerEnabled = extensions?.find(e => e.id === 'ext-prod-liveserver')?.enabled
   const [rightPanelWidth, setRightPanelWidth] = useState(320)
@@ -1330,12 +1327,7 @@ the new code
   useEffect(() => {
     document.body.style.backgroundColor = '' // Clear inline script fallback
     document.body.className = `theme-${activeTheme}`
-    if (isSignatureTheme) {
-      document.fonts.load(`14px ${signatureMono}`)
-        .then(() => monaco.editor.remeasureFonts())
-        .catch(() => {}) // Monaco uses the configured fallback when the font is unavailable.
-    }
-  }, [activeTheme, isSignatureTheme])
+  }, [activeTheme])
 
   const handleOpenFile = async (path, name, options = {}) => {
     let gitOriginal = null
@@ -2892,7 +2884,6 @@ the new code
         <div className="workbench-title-left" style={{ WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag', paddingLeft: navigator.userAgent.toLowerCase().includes('mac') ? '72px' : '0' }}>
         {/* <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '24px', WebkitAppRegion: 'no-drag', paddingLeft: navigator.userAgent.toLowerCase().includes('mac') ? '72px' : '0' }}> */}
           <span className="workbench-brand" style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--accent-color, #8b5cf6)', letterSpacing: '0.5px' }}>
-            {isSignatureTheme && <span className="signature-pi" aria-hidden="true">π</span>}
             comπle
           </span>
           <div className="workbench-menus">

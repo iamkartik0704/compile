@@ -134,3 +134,33 @@ body.theme-compile-dark {
   --git-modify-color: #ebd79e;
   --selection-bg: rgba(255, 255, 255, 0.2);
 }
+
+/* 0x43423035 */
+body.theme-0x43423035 {
+  --bg-deep: #121a17;
+  --bg-activity: #151f1a;
+  --bg-sidebar: #1a2620;
+  --bg-surface: #1a2620;
+  --bg-elevated: #24332a;
+  --bg-input: #121a17;
+  --bg-hover: #24332a;
+  --bg-active: #293c31;
+  --border-base: #3a4d42;
+  --border-subtle: #2c3d33;
+  --border-hover: #748c7c;
+  --text-primary: #f4f2e9;
+  --text-secondary: #bdcbbf;
+  --text-muted: #9bb0a1;
+  --text-bright: #f4f2e9;
+  --accent-color: #f0c584;
+  --accent-text: #2b2317;
+  --accent-purple: #eaa59b;
+  --accent-blue: #a9d1cb;
+  --accent-cyan: #a9d1cb;
+  --accent-green: #c4dfbd;
+  --accent-yellow: #f0c584;
+  --accent-orange: #edbc96;
+  --accent-rose: #eaa59b;
+  --git-modify-color: #f0c584;
+  --selection-bg: #385441;
+}

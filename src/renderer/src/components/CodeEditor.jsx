@@ -29,7 +29,6 @@ import {
   subscribeToLspMessages
 } from '../services/workspaceDiagnosticsScanner'
 import { registerToadCode } from '../monaco-toadcode'
-import { SIGNATURE_THEME, signatureMono } from '../utils/signatureTheme'
 import { registerWorkbenchMonacoThemes, workbenchMonacoTheme, workbenchPrismTheme } from '../utils/workbenchSyntax'
 
 // --- Monaco Workers ---
@@ -1599,11 +1598,7 @@ export const CodeEditor = ({
     }
   }, [isToadCodeEnabled])
   const [cursorLine, setCursorLine] = useState(null)
-  const isSignatureTheme = activeTheme === SIGNATURE_THEME.id
   const monacoTheme = workbenchMonacoTheme(activeTheme)
-  const editorFont = isSignatureTheme
-    ? editorSettings.fontFamily.replace(/^'JetBrains Mono'/, signatureMono)
-    : editorSettings.fontFamily
   const [originalText, setOriginalText] = useState(null)
   const [showDiff, setShowDiff] = useState(false)
   const [previewDiff, setPreviewDiff] = useState(null)
@@ -2496,34 +2491,22 @@ export const CodeEditor = ({
 
   if (openFiles.length === 0) {
     return (
-        <div className={`editor-empty ${isSignatureTheme ? 'signature-empty' : 'compact-empty'}`}>
-          <div className={isSignatureTheme ? 'signature-welcome' : 'compact-welcome'}>
-            <div className="signature-intro">
-              {isSignatureTheme ? (
-                <span className="signature-pi" aria-hidden="true">π</span>
-              ) : (
-                <svg className="editor-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                  strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M9 4v16" />
-                  <path d="M4 7c0-1.7 1.3-3 3-3h13" />
-                  <path d="M18 20c-1.7 0-3-1.3-3-3V4" />
-                </svg>
-              )}
-              {projectRoot ? (
-                <h1>Open a <strong>file.</strong></h1>
-              ) : (
-                <h1>Open a <strong>workspace.</strong></h1>
-              )}
-              <p>{projectRoot ? 'Choose a file in Explorer or open one from disk.' : 'Open a project folder to start editing and running code.'}</p>
-            </div>
-            <div className="editor-empty-actions">
-              {renderEmptyAction('file.openFolder', 'Ctrl+K Ctrl+O', 'Open Folder')}
-              {renderEmptyAction('file.open', 'Ctrl+O', 'Open File')}
-              {renderEmptyAction('ai.chat', 'Ctrl+L', 'Open AI Agent')}
-              {renderEmptyAction('general.settings', 'Ctrl+,', 'Open Settings')}
-            </div>
+      <div className="editor-empty">
+        <div className="editor-welcome">
+          <svg className="editor-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M9 4v16" />
+            <path d="M4 7c0-1.7 1.3-3 3-3h13" />
+            <path d="M18 20c-1.7 0-3-1.3-3-3V4" />
+          </svg>
+          <div className="editor-empty-actions" role="group" aria-label="Workspace actions">
+            {renderEmptyAction('file.openFolder', 'Ctrl+K Ctrl+O', 'Open Folder')}
+            {renderEmptyAction('file.open', 'Ctrl+O', 'Open File')}
+            {renderEmptyAction('ai.chat', 'Ctrl+L', 'Open AI Agent')}
+            {renderEmptyAction('general.settings', 'Ctrl+,', 'Open Settings')}
           </div>
         </div>
+      </div>
     )
   }
 
@@ -2956,7 +2939,7 @@ export const CodeEditor = ({
                 renderSideBySide: true,
                 minimap: { enabled: editorSettings.minimap },
                 fontSize: Math.round(editorSettings.fontSize * Math.pow(1.1, editorSettings.zoomLevel || 0)),
-                fontFamily: editorFont,
+                fontFamily: editorSettings.fontFamily,
                 readOnly: (previewDiff && previewDiff.path === activeFile) ? true : !isGitDiff,
                 padding: { top: 16 },
                 glyphMargin: false,
@@ -2977,7 +2960,7 @@ export const CodeEditor = ({
               options={{
                 minimap: { enabled: editorSettings.minimap },
                 fontSize: Math.round(editorSettings.fontSize * Math.pow(1.1, editorSettings.zoomLevel || 0)),
-                fontFamily: editorFont,
+                fontFamily: editorSettings.fontFamily,
                 wordWrap: editorSettings.wordWrap,
                 padding: { top: 16 },
                 contextmenu: false,
