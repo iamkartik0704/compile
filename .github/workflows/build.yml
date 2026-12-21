@@ -135,6 +135,9 @@ jobs:
       - name: Package macOS CI app
         if: runner.os == 'macOS' && !startsWith(github.ref, 'refs/tags/')
         run: bash scripts/package-macos.sh
+      - name: Install and launch macOS CI app
+        if: runner.os == 'macOS' && !startsWith(github.ref, 'refs/tags/')
+        run: bash scripts/smoke-macos-install.sh
       - name: Sign and notarize macOS release
         if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/')
         env:
