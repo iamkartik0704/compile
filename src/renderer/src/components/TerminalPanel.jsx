@@ -4,8 +4,13 @@ import { FitAddon } from 'xterm-addon-fit'
 import 'xterm/css/xterm.css'
 import '../assets/terminal.css'
 import { useAppStore } from '../store/appStore'
+import { SIGNATURE_THEME, signatureMonoStack, signatureTerminal } from '../utils/signatureTheme'
+
+const DEFAULT_MONO = '"JetBrains Mono", "Fira Code", monospace'
 
 const getXtermTheme = (activeTheme) => {
+  if (activeTheme === SIGNATURE_THEME.id) return signatureTerminal
+
   if (activeTheme === 'compile-dark') {
     return {
       background: '#111111',
@@ -98,7 +103,7 @@ export const TerminalPanel = forwardRef(({ height, cwd, onFixWithAi, hideHeader 
     // Initialize xterm.js
     const term = new Terminal({
       cursorBlink: true,
-      fontFamily: '"JetBrains Mono", "Fira Code", monospace',
+      fontFamily: activeTheme === SIGNATURE_THEME.id ? signatureMonoStack : DEFAULT_MONO,
       fontSize: 14,
       theme: getXtermTheme(activeTheme)
     })
@@ -234,9 +239,13 @@ export const TerminalPanel = forwardRef(({ height, cwd, onFixWithAi, hideHeader 
 
   // Update theme when activeTheme changes
   useEffect(() => {
-    if (terminalInstance.current) {
-      terminalInstance.current.options.theme = getXtermTheme(activeTheme)
-    }
+    const term = terminalInstance.current
+    if (!term) return
+    term.options.theme = getXtermTheme(activeTheme)
+    const fontFamily = activeTheme === SIGNATURE_THEME.id ? signatureMonoStack : DEFAULT_MONO
+    if (term.options.fontFamily !== fontFamily) term.options.fontFamily = fontFamily
+    const frame = requestAnimationFrame(safeFit)
+    return () => cancelAnimationFrame(frame)
   }, [activeTheme])
 
   useImperativeHandle(ref, () => ({

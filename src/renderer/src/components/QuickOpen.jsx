@@ -5,6 +5,7 @@ import { scorePath, scoreLabel, highlightRuns } from '../utils/fuzzyMatch'
 import { getDocumentSymbols } from '../utils/documentSymbols'
 import { useAppStore } from '../store/appStore'
 import { useShortcutStore } from '../store/shortcutStore'
+import { SIGNATURE_THEME } from '../utils/signatureTheme'
 import '../assets/quickopen.css'
 
 // Quick Open: one palette for files (default), commands (">"), symbols in the
@@ -20,7 +21,8 @@ const THEMES = [
   { id: 'compile-dark', label: 'comπle Dark', keywords: 'compile dark' },
   { id: 'dark-plus', label: 'Dark Plus' },
   { id: 'light-modern', label: 'Light Modern' },
-  { id: 'dracula', label: 'Dracula' }
+  { id: 'dracula', label: 'Dracula' },
+  SIGNATURE_THEME
 ]
 
 // ─── Recently used ─────────────────────────────────────────────────

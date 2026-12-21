@@ -1,4 +1,6 @@
 // Global extension registry
+import { SIGNATURE_THEME } from './signatureTheme'
+
 export const EXTENSIONS = [
   // 1. Core language LSPs, dependencies and debugging
   { 
@@ -141,6 +143,12 @@ export const EXTENSIONS = [
     description: 'Dark theme for many editors, shells, and more.', 
     longDescription: 'Dracula is a color scheme and UI theme tailored for code editors and terminal emulators.',
     author: 'Community', installed: true, enabled: false 
+  },
+  {
+    id: `theme-${SIGNATURE_THEME.id}`, name: SIGNATURE_THEME.label, category: 'theme',
+    description: 'Forest-green surfaces, cream text, and amber controls.',
+    longDescription: 'A built-in workbench theme inspired by the Compile website.',
+    author: 'IDE Core', installed: true, enabled: false
   }
 ]
 

@@ -799,9 +799,9 @@ export const Sidebar = ({
           </div>
         ) : (
           <div className="sidebar-empty" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', padding: '40px 20px', textAlign: 'center', color: 'inherit' }}>
-            <FolderSearch size={48} style={{ marginBottom: '16px', opacity: 0.8, color: 'var(--accent-color, #8b5cf6)' }} />
+            <FolderSearch className="sidebar-empty-art" size={48} style={{ marginBottom: '16px', opacity: 0.8, color: 'var(--accent-color, #8b5cf6)' }} />
             <p style={{ margin: '0 0 8px 0', fontSize: '14px', fontWeight: 600, color: 'inherit', opacity: 0.9 }}>No Folder Opened</p>
-            <p style={{ margin: '0 0 24px 0', fontSize: '12px', lineHeight: 1.5, color: 'inherit', opacity: 0.6 }}>You have not yet opened a workspace. Open a folder to view your files and start coding.</p>
+            <p className="sidebar-empty-description" style={{ margin: '0 0 24px 0', fontSize: '12px', lineHeight: 1.5, color: 'inherit', opacity: 0.6 }}>You have not yet opened a workspace. Open a folder to view your files and start coding.</p>
             <button
               onClick={handleSelectFolder}
               style={{

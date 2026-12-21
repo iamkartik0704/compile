@@ -4,11 +4,12 @@ import { Trash2 } from 'lucide-react'
 import { useAppStore } from '../store/appStore'
 import { Resizer } from './Resizer'
 import ReactMarkdown from 'react-markdown'
+import { workbenchMonacoTheme } from '../utils/signatureTheme'
 // import { Resizer } from './Resizer'
 
 export function PostmanView() {
   const { activeTheme } = useAppStore()
-  const monacoTheme = activeTheme === 'light-modern' ? 'vs' : 'vs-dark'
+  const monacoTheme = workbenchMonacoTheme(activeTheme)
 
   const [url, setUrl] = useState(() => localStorage.getItem('postman_last_url') || 'https://jsonplaceholder.typicode.com/todos/1')
   const [method, setMethod] = useState(() => localStorage.getItem('postman_last_method') || 'GET')

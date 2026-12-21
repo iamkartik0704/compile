@@ -34,6 +34,8 @@ import { useAuthStore } from './store/authStore'
 import './assets/sidebar.css'
 import './assets/editor.css'
 import './assets/themes.css'
+import './assets/signature-theme.css'
+import { SIGNATURE_THEME, signatureMono, signaturePrism } from './utils/signatureTheme'
 import { useShortcutStore, normalizeEventToKeys, keysToString, defaultShortcuts } from './store/shortcutStore'
 import { scanWorkspaceForDiagnostics } from './services/workspaceDiagnosticsScanner'
 import { useDiagnosticsStore } from './store/diagnosticsStore'
@@ -1327,6 +1329,8 @@ the new code
 
   const [sidebarWidth, setSidebarWidth] = useState(260)
   const { activePanel, setActivePanel, activeTheme, extensions, autoSave, setAutoSave } = useAppStore()
+  const isSignatureTheme = activeTheme === SIGNATURE_THEME.id
+  const prismTheme = isSignatureTheme ? signaturePrism : vscDarkPlus
   const isLiveServerEnabled = extensions?.find(e => e.id === 'ext-prod-liveserver')?.enabled
   const [rightPanelWidth, setRightPanelWidth] = useState(320)
 
@@ -1334,7 +1338,12 @@ the new code
   useEffect(() => {
     document.body.style.backgroundColor = '' // Clear inline script fallback
     document.body.className = `theme-${activeTheme}`
-  }, [activeTheme])
+    if (isSignatureTheme) {
+      document.fonts.load(`14px ${signatureMono}`)
+        .then(() => monaco.editor.remeasureFonts())
+        .catch(() => {}) // Monaco uses the configured fallback when the font is unavailable.
+    }
+  }, [activeTheme, isSignatureTheme])
 
   const handleOpenFile = async (path, name, options = {}) => {
     let gitOriginal = null
@@ -2890,7 +2899,10 @@ the new code
         {/* Left Section */}
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '24px', WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag', paddingLeft: navigator.userAgent.toLowerCase().includes('mac') ? '72px' : '0' }}>
         {/* <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '24px', WebkitAppRegion: 'no-drag', paddingLeft: navigator.userAgent.toLowerCase().includes('mac') ? '72px' : '0' }}> */}
-          <span style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--accent-color, #8b5cf6)', letterSpacing: '0.5px' }}>comπle</span>
+          <span className="workbench-brand" style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--accent-color, #8b5cf6)', letterSpacing: '0.5px' }}>
+            {isSignatureTheme && <span className="signature-pi" aria-hidden="true">π</span>}
+            comπle
+          </span>
           <div style={{ display: 'flex', gap: '16px', fontSize: '13px', color: 'var(--text-muted)' }}>
             {(menuDefsRef.current = [
               {
@@ -3749,7 +3761,7 @@ the new code
                               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
                                 <strong style={{ display: 'block', marginBottom: '8px', color: '#e2e2e2' }}>Proposed Fix:</strong>
                                 <div style={{ flex: 1, overflow: 'auto', border: '1px solid var(--border-base)', borderRadius: '8px', background: 'var(--bg-elevated)', marginBottom: '12px' }}>
-                                  <SyntaxHighlighter language="javascript" style={vscDarkPlus} customStyle={{ margin: 0, fontSize: '13px', background: 'transparent' }}>
+                                  <SyntaxHighlighter language="javascript" style={prismTheme} customStyle={{ margin: 0, fontSize: '13px', background: 'transparent' }}>
                                     {(() => {
                                       const matches = [...aiDebugger.codeFix.matchAll(/<replace>([\s\S]*?)<\/replace>/g)]
                                       return matches.length > 0 ? matches.map(m => m[1].trim()).join('\n// ...\n') : aiDebugger.codeFix
@@ -3891,7 +3903,12 @@ the new code
                       </div>
                       {/* ── Message List ── */}
                       <div className="message-list" style={{ flex: 1, overflowY: 'auto' }}>
-                        {messages.length === 0 && (
+                        {messages.length === 0 && (isSignatureTheme ? (
+                          <div className="empty-state signature-agent-empty">
+                            <h2>AI Agent</h2>
+                            <p>Ask about a file or use Workspace task to prepare and test an edit.</p>
+                          </div>
+                        ) : (
                           <div className="empty-state">
                             <div className="empty-icon">π</div>
                             <h2>comπle AI</h2>
@@ -3900,7 +3917,7 @@ the new code
                               Try: &quot;Write a function to sort an array&quot; or &quot;Fix this bug in my auth logic&quot;
                             </p>
                           </div>
-                        )}
+                        ))}
                         {messages.map((msg, i) => (
                           <div key={i} className={`message message-${msg.role}`}>
                             <div className="message-body">
@@ -3957,7 +3974,7 @@ the new code
                                                 <SyntaxHighlighter
                                                   {...props}
                                                   children={String(children).replace(/\n$/, '')}
-                                                  style={vscDarkPlus}
+                                                  style={prismTheme}
                                                   language={match[1]}
                                                   PreTag="div"
                                                   customStyle={{ margin: 0, borderRadius: '6px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', overflowX: 'auto' }}
