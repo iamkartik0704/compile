@@ -15,6 +15,16 @@ import * as tools$0 from "../tools/models.js";
 import * as $models from "./models.js";
 
 /**
+ * ExportCppReplay saves a replay to a destination selected in the native save dialog.
+ * @param {string} format
+ * @param {string} content
+ * @returns {$CancellablePromise<string>}
+ */
+export function ExportCppReplay(format, content) {
+    return $Call.ByID(4159097622, format, content);
+}
+
+/**
  * @param {string} filePath
  * @returns {$CancellablePromise<$models.WasmContentResult>}
  */

@@ -3,7 +3,10 @@ package wailsapp
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"compile-sidecar/internal/tools"
 
@@ -66,6 +69,54 @@ func (s *ToolsService) RunInstrumentedCode(ctx context.Context, req tools.DSAReq
 	return s.dsaRunner.Run(ctx, req)
 }
 
+// ExportCppReplay saves a replay to a destination selected in the native save dialog.
+func (s *ToolsService) ExportCppReplay(format, content string) (string, error) {
+	var filter string
+	switch format {
+	case "html":
+		filter = "Browser replay"
+	case "json":
+		filter = "Replay JSON"
+	default:
+		return "", errors.New("choose HTML or JSON for the replay export")
+	}
+	if len(content) == 0 || len(content) > 16<<20 {
+		return "", errors.New("replay export is empty or exceeds 16 MiB")
+	}
+	app := s.getApp()
+	if app == nil {
+		return "", errors.New("application not initialized")
+	}
+
+	extension := "." + format
+	path, err := app.Dialog.SaveFile().
+		SetMessage("Export C++ Replay").
+		SetFilename("compile-cpp-replay"+extension).
+		AddFilter(filter, "*"+extension).
+		PromptForSingleSelection()
+	if err != nil || path == "" {
+		return "", err
+	}
+	if !strings.EqualFold(filepath.Ext(path), extension) {
+		return "", errors.New("use the " + extension + " extension for this replay")
+	}
+
+	// Stage the write in the chosen directory, so a failed write preserves an existing file.
+	staged, err := os.CreateTemp(filepath.Dir(path), ".compile-replay-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(staged.Name())
+	_, writeErr := staged.WriteString(content)
+	closeErr := staged.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		return "", err
+	}
+	if err := os.Rename(staged.Name(), path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
 
 func (s *ToolsService) RunCommand(ctx context.Context, command, cwd string) tools.CommandResult {
 	return tools.RunShellCommand(ctx, command, cwd)

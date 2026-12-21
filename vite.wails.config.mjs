@@ -23,7 +23,13 @@ export default defineConfig({
     },
   build: {
       outDir: resolve(rootDir, 'dist-wails'),
-      emptyOutDir: true
+      emptyOutDir: true,
+      rollupOptions: {
+        input: {
+          editor: resolve(rootDir, 'src/renderer/index.html'),
+          replay: resolve(rootDir, 'src/renderer/replay.html')
+        }
+      }
     }
 })
 

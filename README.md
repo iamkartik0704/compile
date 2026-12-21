@@ -70,6 +70,15 @@ Open [the local noVNC desktop](http://127.0.0.1:6080/vnc.html). Reuse the passwo
 
 Compose enables `COMPILE_CONTAINER_WEBKIT_FALLBACK=1` because Docker Desktop's default profile blocks WebKit's nested sandbox. The local noVNC session relies on Docker's outer isolation for the WebView. Set the variable to `0` on a runtime that supports WebKit's nested namespaces. Native Linux packages use WebKit's platform default.
 
+## Share a C++ replay
+
+Open **View: DSA Explainer** from the command palette, select **C++**, and run a snippet with sample input. Once the Explainer captures steps, choose **Export Replay**. Add expected output if relevant and review the included code, input, recorded values and output before sharing.
+
+- **Export browser replay** saves a self-contained HTML file. Open it in a browser to inspect the source and move through the captured steps offline.
+- **Export JSON** saves the replay data. Open it using **Open replay JSON** in the browser replay or in the standalone `replay.html` viewer included in the frontend build.
+
+The viewer displays recorded values locally. Exporting a replay saves the source and inputs from that run, even if you edit them afterward.
+
 ## GitHub Actions and releases
 
 The Wails workflow checks pull requests and branch pushes, builds the Linux packages, runs the noVNC smoke test, and builds Windows x64 and both macOS architectures. The build steps have read-only repository access. Dependabot proposes updates for npm, Go, Docker bases, and GitHub Actions.

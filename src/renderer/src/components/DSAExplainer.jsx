@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
-import { PlayCircle, Zap, AlertTriangle, Loader2 } from 'lucide-react'
+import { PlayCircle, Zap, AlertTriangle, Loader2, Download } from 'lucide-react'
 import { CodePane } from './dsa/CodePane'
 import { VisualizationCanvas } from './dsa/VisualizationCanvas'
 import { ExplanationPanel } from './dsa/ExplanationPanel'
 import { PlaybackControls } from './dsa/PlaybackControls'
+import { ReplayExportDialog } from './dsa/ReplayExportDialog'
+import { captureCppReplay } from './dsa/replayData.mjs'
 import { SampleInputPanel } from './dsa/SampleInputPanel'
 import {
   JS_INSTRUMENTATION_PROMPT,
@@ -55,6 +57,8 @@ export function DSAExplainer({ initialCode, initialLanguage, aiConfig, onClose }
   const [assumedInput, setAssumedInput] = useState(false)
 
   const [trace, setTrace] = useState([])
+  const [replay, setReplay] = useState(null)
+  const [isReplayExportOpen, setIsReplayExportOpen] = useState(false)
   const [truncated, setTruncated] = useState(false)
   const [runStatus, setRunStatus] = useState('idle')
   const [errorMsg, setErrorMsg] = useState('')
@@ -95,6 +99,7 @@ export function DSAExplainer({ initialCode, initialLanguage, aiConfig, onClose }
     if (prevLanguageRef.current === language) return
     prevLanguageRef.current = language
     setTrace([])
+    setReplay(null)
     setExplanationSteps([])
     setComplexityData(null)
     setErrorMsg('')
@@ -209,6 +214,7 @@ export function DSAExplainer({ initialCode, initialLanguage, aiConfig, onClose }
     const currentGen = ++runGenerationRef.current
 
     try {
+      setReplay(null)
       if (!code.trim()) {
         setErrorMsg('Paste some code first.')
         setRunStatus('error')
@@ -230,6 +236,7 @@ export function DSAExplainer({ initialCode, initialLanguage, aiConfig, onClose }
 
       const resolved = resolveInputArgs()
       let inputArgs
+      let inferredReplayInput = false
       if (resolved.ok === 'error') {
         setErrorMsg(resolved.error)
         setRunStatus('error')
@@ -247,6 +254,7 @@ export function DSAExplainer({ initialCode, initialLanguage, aiConfig, onClose }
           if (parsed !== null && parsed !== undefined) {
             inputArgs = Array.isArray(parsed) ? parsed : [parsed]
             setAssumedInput(true)
+            inferredReplayInput = true
             // Reflect the assumed input into the fields (or the fallback
             // textarea) so the user can see what got used and edit it.
             const sig = parseSignatureFor(code, language)
@@ -448,7 +456,8 @@ export function DSAExplainer({ initialCode, initialLanguage, aiConfig, onClose }
       const capturedTrace = (execResult.trace || []).slice(0, MAX_STEPS)
       setTrace(capturedTrace)
       setRunOutput(execResult.stdout || '')
-      setTruncated(!!execResult.truncated || (execResult.trace || []).length > MAX_STEPS)
+      const traceTruncated = !!execResult.truncated || (execResult.trace || []).length > MAX_STEPS
+      setTruncated(traceTruncated)
 
       if (capturedTrace.length === 0) {
         setErrorMsg(execResult.stderr
@@ -456,6 +465,17 @@ export function DSAExplainer({ initialCode, initialLanguage, aiConfig, onClose }
           : 'No trace frames captured. The instrumented script emitted nothing.')
         setRunStatus('error')
         return
+      }
+
+      if (language === 'cpp') {
+        setReplay(captureCppReplay({
+          source: code,
+          args: inputArgs,
+          inferredInput: inferredReplayInput,
+          frames: capturedTrace,
+          result: execResult,
+          truncated: traceTruncated
+        }))
       }
 
       // ── Deterministic explanations: instant, no AI needed ──
@@ -615,6 +635,18 @@ export function DSAExplainer({ initialCode, initialLanguage, aiConfig, onClose }
             )}
           </button>
 
+          {language === 'cpp' && (
+            <button
+              type="button"
+              className="dsa-replay-trigger"
+              disabled={!replay}
+              title={replay ? 'Export the recorded run' : 'Run C++ code to capture a replay'}
+              onClick={() => setIsReplayExportOpen(true)}
+            >
+              <Download size={14} aria-hidden="true" /> Export Replay
+            </button>
+          )}
+
           <PlaybackControls
             currentStep={currentStep}
             totalSteps={trace.length}
@@ -647,6 +679,10 @@ export function DSAExplainer({ initialCode, initialLanguage, aiConfig, onClose }
           </button>
         </div>
       </div>
+
+      {isReplayExportOpen && replay && (
+        <ReplayExportDialog replay={replay} onClose={() => setIsReplayExportOpen(false)} />
+      )}
 
       {/* Small muted hint strip — disclaimer + status all in one row */}
       <div style={{
