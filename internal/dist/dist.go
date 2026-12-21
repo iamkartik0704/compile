@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-var AppVersion = "2.0.1"
+var AppVersion = "2.0.2"
 
 const (
 	ToolchainVersion = "1.0.0"
