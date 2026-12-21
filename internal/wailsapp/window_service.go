@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net/url"
 
+	"compile-sidecar/internal/dist"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -19,7 +21,7 @@ func NewWindowService(getApp func() *application.App, getWin func() *application
 	}
 }
 
-func (s *WindowService) GetAppVersion() string { return "2.0.0" }
+func (s *WindowService) GetAppVersion() string { return dist.AppVersion }
 
 func (s *WindowService) Minimise() {
 	if win := s.getWin(); win != nil {

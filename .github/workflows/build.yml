@@ -3,7 +3,7 @@ name: Wails CI
 on:
   push:
     branches: [main, feat/wails-v3]
-    tags: ['v*']
+    tags: ['v*', '!v*-preview']
   pull_request:
     branches: [main, feat/wails-v3]
   workflow_dispatch:
@@ -68,6 +68,14 @@ jobs:
           docker buildx build --target artifacts --build-arg SUPABASE_PUBLIC_URL --build-arg SUPABASE_PUBLISHABLE_VALUE --output type=local,dest=output/linux .
           dpkg-deb --info output/linux/*.deb
           tar -tzf output/linux/*.tar.gz
+          version=$(node -p 'require("./package.json").version')
+          deb="output/linux/compile-linux-amd64-$version.deb"
+          test "$(dpkg-deb --field "$deb" Version)" = "$version"
+          test "$(dpkg-deb --field "$deb" Architecture)" = amd64
+          extracted=$(mktemp -d "$RUNNER_TEMP/compile-linux.XXXXXX")
+          dpkg-deb -x "$deb" "$extracted"
+          test -x "$extracted/usr/bin/compile"
+          tar -xzOf "output/linux/compile-linux-amd64-$version.tar.gz" compile | cmp "$extracted/usr/bin/compile" -
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: linux-amd64
@@ -125,6 +133,22 @@ jobs:
         if: runner.os == 'Windows' && !startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: ./scripts/package-windows.ps1
+      - name: Verify Windows CI installer
+        if: runner.os == 'Windows' && !startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $installer = (Resolve-Path "output/windows/compile-setup-$version.exe").Path
+          $installDir = Join-Path $env:RUNNER_TEMP "compile-install-$version"
+          $process = Start-Process -FilePath $installer -ArgumentList "/S /D=$installDir" -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) { throw "Installer exited with $($process.ExitCode)." }
+          $app = Get-Item -LiteralPath (Join-Path $installDir 'compile.exe')
+          if ($app.VersionInfo.ProductVersion -ne $version) { throw "Unexpected installed app version." }
+          if (!(Test-Path -LiteralPath (Join-Path $installDir 'Uninstall.exe') -PathType Leaf)) { throw "No uninstaller was installed." }
+          $installed = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CompileEditor'
+          if ($installed.DisplayVersion -ne $version) { throw "Unexpected registered app version." }
+          Write-Output "Installed Compile $version from the x64 CI installer."
       - name: Sign and package Windows release
         if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/')
         shell: pwsh
