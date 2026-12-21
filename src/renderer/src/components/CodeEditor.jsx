@@ -2499,7 +2499,16 @@ export const CodeEditor = ({
         <div className={`editor-empty ${isSignatureTheme ? 'signature-empty' : 'compact-empty'}`}>
           <div className={isSignatureTheme ? 'signature-welcome' : 'compact-welcome'}>
             <div className="signature-intro">
-              {isSignatureTheme && <span className="signature-pi" aria-hidden="true">π</span>}
+              {isSignatureTheme ? (
+                <span className="signature-pi" aria-hidden="true">π</span>
+              ) : (
+                <svg className="editor-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M9 4v16" />
+                  <path d="M4 7c0-1.7 1.3-3 3-3h13" />
+                  <path d="M18 20c-1.7 0-3-1.3-3-3V4" />
+                </svg>
+              )}
               {projectRoot ? (
                 <h1>Open a <strong>file.</strong></h1>
               ) : (

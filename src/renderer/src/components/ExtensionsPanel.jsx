@@ -7,6 +7,7 @@ export function ExtensionsPanel({ width, onOpenExtension }) {
   const [searchQuery, setSearchQuery] = useState('')
   const [activeTab, setActiveTab] = useState('installed') // 'installed' or 'explore'
   const { extensions, toggleExtension } = useAppStore()
+  const query = searchQuery.toLowerCase()
 
   // We need to re-group using the current global extensions state
   const grouped = {}
@@ -53,7 +54,7 @@ export function ExtensionsPanel({ width, onOpenExtension }) {
 
       <div className="sidebar-content extensions-list" style={{ padding: '0 10px 20px 10px', overflowY: 'auto', flex: 1 }}>
         {Object.entries(grouped).map(([category, exts]) => {
-          const filtered = exts.filter(e => e.name.toLowerCase().includes(searchQuery.toLowerCase()))
+          const filtered = exts.filter(e => e.name.toLowerCase().includes(query) || e.keywords?.includes(query))
           if (filtered.length === 0) return null
           
           return (

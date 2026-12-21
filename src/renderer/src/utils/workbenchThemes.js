@@ -4,7 +4,7 @@ export const DEFAULT_THEME = 'compile-dark'
 
 export const WORKBENCH_THEMES = [
   {
-    id: DEFAULT_THEME, label: 'Compile Dark', keywords: 'comπle dark',
+    id: DEFAULT_THEME, label: 'comπle Dark', keywords: 'compile dark',
     description: 'Charcoal surfaces and a muted amber accent.',
     swatches: ['#111111', '#191919', '#edd7a1']
   },
@@ -34,6 +34,7 @@ export const THEME_EXTENSIONS = WORKBENCH_THEMES.map(theme => ({
   id: `theme-${theme.id}`,
   themeId: theme.id,
   name: theme.label,
+  keywords: theme.keywords,
   category: 'theme',
   description: theme.description,
   swatches: theme.swatches,

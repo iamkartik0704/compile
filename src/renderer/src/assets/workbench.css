@@ -247,6 +247,11 @@
   opacity: 1;
 }
 
+.agent-brand-mark {
+  margin-inline-end: 8px;
+  color: var(--accent-color);
+}
+
 .agent-empty p {
   max-width: 30ch;
 }
