@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.21)
+project(compile_ctest_fixture LANGUAGES CXX)
+enable_testing()
+add_executable(sum_fixture sum.cpp)
+target_compile_features(sum_fixture PRIVATE cxx_std_17)
+add_test(NAME sum.valid COMMAND sum_fixture valid)
+add_test(NAME "sum.regression+case" COMMAND sum_fixture regression)

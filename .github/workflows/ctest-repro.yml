@@ -1,0 +1,162 @@
+name: CI test reproduction
+
+on:
+  push:
+    paths:
+      - 'cmd/ctest-repro/**'
+      - 'internal/cirepro/**'
+      - '.github/actions/ctest-repro/**'
+      - '.github/workflows/ctest-repro.yml'
+      - 'dev-fixtures/ctest-repro/**'
+      - 'dev-fixtures/python-repro/**'
+      - 'dev-fixtures/node-repro/**'
+      - 'dev-fixtures/go-repro/**'
+      - 'dev-fixtures/rust-repro/**'
+  pull_request:
+    paths:
+      - 'cmd/ctest-repro/**'
+      - 'internal/cirepro/**'
+      - '.github/actions/ctest-repro/**'
+      - '.github/workflows/ctest-repro.yml'
+      - 'dev-fixtures/ctest-repro/**'
+      - 'dev-fixtures/python-repro/**'
+      - 'dev-fixtures/node-repro/**'
+      - 'dev-fixtures/go-repro/**'
+      - 'dev-fixtures/rust-repro/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    name: Capture a failure (${{ matrix.runner }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ctest, project: dev-fixtures/ctest-repro }
+          - { runner: python, project: dev-fixtures/python-repro }
+          - { runner: node, project: dev-fixtures/node-repro }
+          - { runner: go, project: dev-fixtures/go-repro }
+          - { runner: rust, project: dev-fixtures/rust-repro }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: record
+        uses: ./.github/actions/ctest-repro
+        continue-on-error: true
+        with:
+          runner: ${{ matrix.runner }}
+          project-dir: ${{ matrix.project }}
+          include-output: 'true'
+          artifact-name: compile-repro-${{ matrix.runner }}
+      - name: Confirm a failure was captured
+        env:
+          OUTCOME: ${{ steps.record.outcome }}
+          CAPTURED: ${{ steps.record.outputs.captured }}
+        run: |
+          test "$OUTCOME" = failure
+          test "$CAPTURED" = true
+
+  replay:
+    name: Replay on a separate runner (${{ matrix.runner }})
+    needs: capture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ctest, selection: 'sum.regression+case' }
+          - { runner: python, selection: 'test_sum.SumTests.test_regression' }
+          - { runner: node, selection: 'sum.test.cjs' }
+          - { runner: go, selection: 'example.org/compile-fixture::TestRegression' }
+          - { runner: rust, selection: 'tests::regression' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: compile-repro-${{ matrix.runner }}
+          path: output/ci-repro
+      - name: Use the captured commit and rerun the recorded selection
+        shell: bash
+        env:
+          REPRO_RUNNER: ${{ matrix.runner }}
+          REPRO_SELECTION: ${{ matrix.selection }}
+        run: |
+          set -euo pipefail
+          go build -trimpath -o "$RUNNER_TEMP/compile-ctest-repro" ./cmd/ctest-repro
+          # Each local edit would fix the recorded failure if replay used the working tree.
+          case "$REPRO_RUNNER" in
+            ctest) sed -i 's/value == 8/value == 7/' dev-fixtures/ctest-repro/sum.cpp ;;
+            python) sed -i 's/]), 8,/]), 7,/' dev-fixtures/python-repro/test_sum.py ;;
+            node) sed -i 's/equal(total, 8,/equal(total, 7,/' dev-fixtures/node-repro/sum.test.cjs ;;
+            go) sed -i 's/got != 8/got != 7/' dev-fixtures/go-repro/sum_test.go ;;
+            rust) sed -i 's/assert_eq!(got, 8,/assert_eq!(got, 7,/' dev-fixtures/rust-repro/src/lib.rs ;;
+          esac
+          status=0
+          "$RUNNER_TEMP/compile-ctest-repro" replay --bundle output/ci-repro/repro.json \
+            --test "$REPRO_SELECTION" > "$RUNNER_TEMP/replay.txt" || status=$?
+          cat "$RUNNER_TEMP/replay.txt"
+          test "$status" -eq 1
+          grep -F 'Expected 8, got 7' "$RUNNER_TEMP/replay.txt"
+          test -s output/ci-repro/report.html
+      - name: Exercise the AI agent harness over MCP
+        shell: bash
+        run: |
+          set -euo pipefail
+          export COMPILE_MCP_TEST_BINARY="$RUNNER_TEMP/compile-ctest-repro"
+          export COMPILE_MCP_TEST_REPO="$GITHUB_WORKSPACE"
+          export COMPILE_MCP_TEST_BUNDLE="$GITHUB_WORKSPACE/output/ci-repro/repro.json"
+          go test ./internal/cirepro -run '^TestAgentReplayProcess$' -v
+
+  package:
+    name: Test the CLI and package downloads
+    needs: replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go test ./internal/cirepro
+      - name: Package the CLI
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          mkdir -p output/ctest-repro-cli
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            os=${target%/*}
+            arch=${target#*/}
+            name=compile-ctest-repro-$os-$arch
+            binary=compile-ctest-repro
+            if [[ "$os" == windows ]]; then binary+=.exe; fi
+            staging=$(mktemp -d "$RUNNER_TEMP/compile-cli.XXXXXX")
+            GOOS="$os" GOARCH="$arch" go build -trimpath -o "$staging/$binary" ./cmd/ctest-repro
+            if [[ "$os" == windows ]]; then
+              zip -j "output/ctest-repro-cli/$name.zip" "$staging/$binary"
+            else
+              tar -czf "output/ctest-repro-cli/$name.tar.gz" -C "$staging" "$binary"
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: compile-ctest-repro-cli
+          path: output/ctest-repro-cli/
+          if-no-files-found: error

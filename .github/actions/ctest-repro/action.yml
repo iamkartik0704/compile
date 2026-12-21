@@ -1,0 +1,70 @@
+name: Compile CI test reproduction
+description: Run CTest, Python unittest, Node.js, Go or Rust tests in a pinned Linux image and upload a replay bundle on failure.
+inputs:
+  runner:
+    description: Test runner to use, ctest, python, node, go or rust.
+    default: ctest
+  project-dir:
+    description: Tracked test project directory relative to the checked-out repository.
+    default: '.'
+  image:
+    description: Optional trusted Linux x64 test image reference pinned by digest.
+    default: ''
+  build-type:
+    description: Optional CMake build type for CTest.
+    default: ''
+  artifact-name:
+    description: Artifact name for the failure bundle.
+    default: compile-ctest-repro
+  include-output:
+    description: Include bounded, partially redacted failure diagnostics in the artifact.
+    default: 'false'
+outputs:
+  captured:
+    description: Whether a test failure bundle was created.
+    value: ${{ steps.capture.outputs.captured }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: ${{ github.action_path }}/../../../go.mod
+        cache: false
+    - id: capture
+      shell: bash
+      working-directory: ${{ github.action_path }}/../../..
+      env:
+        REPRO_RUNNER: ${{ inputs.runner }}
+        REPRO_PROJECT_DIR: ${{ inputs.project-dir }}
+        REPRO_IMAGE: ${{ inputs.image }}
+        REPRO_BUILD_TYPE: ${{ inputs.build-type }}
+        REPRO_INCLUDE_OUTPUT: ${{ inputs.include-output }}
+      run: |
+        set -euo pipefail
+        staging=$(mktemp -d "$RUNNER_TEMP/compile-ctest.XXXXXX")
+        go build -trimpath -o "$staging/compile-ctest-repro" ./cmd/ctest-repro
+        args=(capture --repo "$GITHUB_WORKSPACE" --runner "$REPRO_RUNNER"
+              --project-dir "$REPRO_PROJECT_DIR" --out "$staging/bundle")
+        if [[ -n "$REPRO_BUILD_TYPE" ]]; then args+=(--build-type "$REPRO_BUILD_TYPE"); fi
+        if [[ -n "$REPRO_IMAGE" ]]; then args+=(--image "$REPRO_IMAGE"); fi
+        if [[ "$REPRO_INCLUDE_OUTPUT" == true ]]; then args+=(--include-output); fi
+        status=0
+        "$staging/compile-ctest-repro" "${args[@]}" || status=$?
+        printf 'status=%s\n' "$status" >> "$GITHUB_OUTPUT"
+        if [[ -f "$staging/bundle/repro.json" ]]; then
+          printf 'captured=true\nbundle=%s\n' "$staging/bundle" >> "$GITHUB_OUTPUT"
+        else
+          printf 'captured=false\n' >> "$GITHUB_OUTPUT"
+        fi
+    - if: steps.capture.outputs.captured == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.capture.outputs.bundle }}
+        if-no-files-found: error
+        retention-days: 14
+    - if: steps.capture.outputs.status != '0'
+      shell: bash
+      env:
+        REPRO_EXIT_STATUS: ${{ steps.capture.outputs.status }}
+      run: exit "$REPRO_EXIT_STATUS"
