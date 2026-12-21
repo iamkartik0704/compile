@@ -645,6 +645,12 @@ export function installWailsApiBridge() {
     chooseCIReplay: () => CIReplayService.ChooseBundle(),
     investigateCIReplay: (id, test, image, includeOutput) =>
       CIReplayService.Investigate(id, test, image, includeOutput),
+    runWorkspaceTask: (id, workspace, request, config) =>
+      AIService.RunWorkspaceTask(id, workspace, request, config),
+    applyWorkspaceEdit: (workspace, edit) => AIService.ApplyWorkspaceEdit(workspace, edit),
+    onWorkspaceTaskProgress: (callback) => Events.On("workspace-task-progress", ({ data }) => {
+      if (Array.isArray(data)) callback(data[0], data[1]);
+    }),
 
     // AI Streaming & Dynamic Model Discovery (Live — backed by Go AIService)
     sendAIPrompt: async (prompt, config = {}) => {

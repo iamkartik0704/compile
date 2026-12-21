@@ -15,6 +15,7 @@ import { getEnclosingScope } from './utils/astParser'
 import { CodebaseVisualizer } from './components/CodebaseVisualizer'
 import { DSAExplainer } from './components/DSAExplainer'
 import { CIReplayAttachment, CIReplayTrace } from './components/CIReplayAttachment'
+import { WorkspaceTaskOptions, WorkspaceTaskReview } from './components/WorkspaceTask'
 import { GitTimeline } from './components/GitTimeline'
 import { ActivityBar } from './components/ActivityBar'
 import { QuickOpen, buildMenuCommands, recordRecentFile } from './components/QuickOpen'
@@ -472,6 +473,11 @@ function App() {
   const [ciReplay, setCIReplay] = useState(null)
   const [ciAttachError, setCIAttachError] = useState('')
   const [contextMentions, setContextMentions] = useState([])
+  const [workspaceTaskMode, setWorkspaceTaskMode] = useState(false)
+  const [workspaceTaskOptions, setWorkspaceTaskOptions] = useState({ runner: 'auto', projectDir: '' })
+  const [workspaceTasks, setWorkspaceTasks] = useState({})
+  const [workspaceTaskRunning, setWorkspaceTaskRunning] = useState(false)
+  const workspaceTaskCall = useRef(null)
 
   const [popoverState, setPopoverState] = useState({
     isOpen: false,
@@ -1924,6 +1930,7 @@ the new code
   const chooseCIReplay = async () => {
     if (isStreaming) return
     setRightPanel('chat')
+    setWorkspaceTaskMode(false)
     setCIAttachError('')
     try {
       const attachment = await window.api.chooseCIReplay()
@@ -1935,14 +1942,93 @@ the new code
     }
   }
 
+  const runWorkspaceTask = async (chatId, workspace, question, config) => {
+    const id = window.crypto.randomUUID()
+    const job = { cancelled: false }
+    workspaceTaskCall.current = job
+    setWorkspaceTaskRunning(true)
+    setWorkspaceTasks(previous => ({
+      ...Object.fromEntries(Object.entries(previous).slice(-7)),
+      [id]: { workspace, running: true, steps: [] }
+    }))
+    const updateMessage = (values) => updateChatMessages(chatId, previous =>
+      previous.map((message, index) => index === previous.length - 1 ? { ...message, ...values } : message)
+    )
+    updateMessage({ workspaceTaskId: id })
+    let unsubscribe
+    try {
+      unsubscribe = window.api.onWorkspaceTaskProgress((taskId, step) => {
+        if (taskId !== id) return
+        setWorkspaceTasks(previous => ({
+          ...previous, [id]: { ...previous[id], steps: [...previous[id].steps, step] }
+        }))
+      })
+      job.call = window.api.runWorkspaceTask(id, workspace, {
+        task: question,
+        runner: workspaceTaskOptions.runner,
+        projectDir: workspaceTaskOptions.projectDir.trim()
+      }, config)
+      const result = await job.call
+      if (job.cancelled) throw new Error('Workspace task cancelled.')
+      setWorkspaceTasks(previous => ({ ...previous, [id]: { ...result, workspace, running: false } }))
+      updateMessage({ content: result.summary })
+    } catch (err) {
+      setWorkspaceTasks(previous => ({ ...previous, [id]: { ...previous[id], running: false } }))
+      updateMessage({ content: job.cancelled ? 'Workspace task cancelled.' : (err.message || String(err)) })
+    } finally {
+      unsubscribe?.()
+      workspaceTaskCall.current = null
+      streamingSessionIdRef.current = null
+      setWorkspaceTaskRunning(false)
+      setIsStreaming(false)
+    }
+  }
+
+  const cancelWorkspaceTask = () => {
+    const job = workspaceTaskCall.current
+    if (!job || job.cancelled) return
+    job.cancelled = true
+    void job.call?.cancel()
+  }
+
+  const reviewWorkspaceEdit = async (id, edit, apply) => {
+    const workspace = workspaceTasks[id]?.workspace
+    if (apply) {
+      const separator = workspace.includes('\\') ? '\\' : '/'
+      const filePath = workspace.replace(/[\\/]+$/, '') + separator + edit.path.replaceAll('/', separator)
+      const openText = window.getOpenFileValue?.(filePath)
+      const normalize = (text) => text.replace(/\r\n/g, '\n')
+      if (openText != null && normalize(openText) !== normalize(edit.before)) {
+        throw new Error('The editor has a different version of this file. Save or discard your changes, then rerun the task.')
+      }
+      await window.api.applyWorkspaceEdit(workspace, {
+        path: edit.path, before: edit.before, after: edit.after, new: edit.new
+      })
+      window.dispatchEvent(new CustomEvent('workspace-edit-saved', {
+        detail: { filePath, before: edit.before, after: edit.after }
+      }))
+      window.dispatchEvent(new Event('refresh-sidebar'))
+    }
+    setWorkspaceTasks(previous => ({
+      ...previous,
+      [id]: {
+        ...previous[id],
+        edits: previous[id].edits.map(candidate => candidate.path === edit.path
+          ? { ...candidate, status: apply ? 'applied' : 'rejected' } : candidate)
+      }
+    }))
+  }
+
   // ── Send Prompt ──
   const handleSend = async (directPromptOverride = null) => {
     try {
       const isDirectOverride = typeof directPromptOverride === 'string'
       const replayAttachment = isDirectOverride ? null : ciReplay
+      const useWorkspaceTask = !isDirectOverride && workspaceTaskMode && !replayAttachment
       const question = isDirectOverride ? directPromptOverride.trim() : prompt.trim()
       const trimmed = question || (replayAttachment ? 'Investigate this CI failure and propose a fix.' : '')
-      if (!trimmed || isStreaming || (replayAttachment?.report.needsImage && !replayAttachment.image)) return
+      if (!trimmed || isStreaming || (useWorkspaceTask && !projectRoot) ||
+        (replayAttachment?.report.needsImage && !replayAttachment.image)) return
 
       // Intercept Commands
       if (!isDirectOverride && trimmed.startsWith('/')) {
@@ -1993,6 +2079,16 @@ the new code
       }
 
       setIsStreaming(true)
+
+      if (useWorkspaceTask) {
+        await runWorkspaceTask(currentChatId, projectRoot, trimmed, {
+          model: selectedModel,
+          customConfig: selectedModel === 'custom' ? {
+            baseURL: customBaseUrl.trim(), modelId: customModelId.trim()
+          } : undefined
+        })
+        return
+      }
 
       const setReplayTrace = (trace) => {
         updateChatMessages(currentChatId, (previous) => previous.map((message, index) =>
@@ -2177,6 +2273,7 @@ CRITICAL RULE: If the file is empty, or you are creating a new file from scratch
   const handlePromptChange = (e) => {
     const val = e.target.value
     setPrompt(val)
+    if (workspaceTaskMode) return
 
     const caretPos = e.target.selectionStart
     const textBeforeCaret = val.slice(0, caretPos)
@@ -3831,7 +3928,17 @@ the new code
                               </div>
                               <div className="message-content">
                                 <CIReplayTrace trace={msg.ciTrace} />
-                                {msg.role === 'assistant' ? (
+                                {msg.workspaceTaskId ? (
+                                  <>
+                                    {msg.content && <p className="workspace-task-summary">{msg.content}</p>}
+                                    <WorkspaceTaskReview
+                                      task={workspaceTasks[msg.workspaceTaskId]}
+                                      canApply={workspaceTasks[msg.workspaceTaskId]?.workspace === projectRoot}
+                                      onApply={edit => reviewWorkspaceEdit(msg.workspaceTaskId, edit, true)}
+                                      onReject={edit => reviewWorkspaceEdit(msg.workspaceTaskId, edit, false)}
+                                    />
+                                  </>
+                                ) : msg.role === 'assistant' ? (
                                   <>
                                     {renderMessageParts(msg.content + (isStreaming && i === messages.length - 1 ? ' ▌' : ''), msg).map((part, idx) => (
                                     part.type === 'text' ? (
@@ -4030,6 +4137,10 @@ the new code
                       {/* ── Input Bar (Composer) ── */}
                       <div className="input-bar">
                         <div className="ag-composer">
+                          {workspaceTaskMode && (
+                            <WorkspaceTaskOptions value={workspaceTaskOptions} onChange={setWorkspaceTaskOptions}
+                              disabled={isStreaming} onClose={() => setWorkspaceTaskMode(false)} />
+                          )}
                           {attachments.length > 0 && (
                             <div className="composer-attachments">
                               {attachments.map((src, idx) => (
@@ -4127,8 +4238,8 @@ the new code
                               value={prompt}
                               onChange={handlePromptChange}
                               onKeyDown={handleKeyDown}
-                              onPaste={handlePaste}
-                              placeholder="Ask anything, @ to mention, / for actions"
+                              onPaste={workspaceTaskMode ? undefined : handlePaste}
+                              placeholder={workspaceTaskMode ? 'Describe the workspace task' : 'Ask anything, @ to mention, / for actions'}
                               rows={1}
                               disabled={isStreaming}
                             />
@@ -4140,14 +4251,26 @@ the new code
                                 className="toolbar-btn attachment-btn"
                                 onClick={handleAttachClick}
                                 title="Attach File"
-                                disabled={isStreaming}
+                                disabled={isStreaming || workspaceTaskMode}
                               >
                                 <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                               </button>
                               <button type="button" className="toolbar-btn" onClick={chooseCIReplay}
-                                disabled={isStreaming || !projectRoot} title="Attach CI replay" aria-label="Attach CI replay">
+                                disabled={isStreaming || !projectRoot || workspaceTaskMode} title="Attach CI replay" aria-label="Attach CI replay">
                                 <Activity size={16} />
                               </button>
+                              {window.api.runWorkspaceTask && (
+                                <button type="button" className="toolbar-btn workspace-task-toggle"
+                                  onClick={() => {
+                                    setWorkspaceTaskMode(!workspaceTaskMode)
+                                    setPopoverState(previous => ({ ...previous, isOpen: false }))
+                                  }}
+                                  disabled={isStreaming || (!workspaceTaskMode && (!projectRoot || !!ciReplay ||
+                                    attachments.length > 0 || fileAttachments.length > 0 || contextMentions.length > 0))}
+                                  aria-pressed={workspaceTaskMode} title="Workspace task" aria-label="Workspace task">
+                                  <GitBranch size={16} />
+                                </button>
+                              )}
                               <div 
                                 className="meta-model-selector" 
                                 ref={modelMenuBtnRef}
@@ -4213,12 +4336,12 @@ the new code
                               <button
                                 id="send-btn"
                                 className={`send-btn ${isStreaming ? 'streaming' : ''}`}
-                                onClick={handleSend}
-                                disabled={isStreaming || (!prompt.trim() && !ciReplay) ||
-                                  (ciReplay?.report.needsImage && !ciReplay.image)}
-                                title="Send (Enter)"
+                                onClick={workspaceTaskRunning ? cancelWorkspaceTask : handleSend}
+                                disabled={!workspaceTaskRunning && (isStreaming || (!prompt.trim() && !ciReplay) ||
+                                  (workspaceTaskMode && !projectRoot) || (ciReplay?.report.needsImage && !ciReplay.image))}
+                                title={workspaceTaskRunning ? 'Stop workspace task' : 'Send (Enter)'}
                               >
-                                {isStreaming ? (
+                                {workspaceTaskRunning ? <Square size={12} /> : isStreaming ? (
                                   <span className="send-loader"></span>
                                 ) : (
                                   <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">

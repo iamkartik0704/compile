@@ -879,6 +879,7 @@ export const CodeEditor = ({
 
   const [fileContents, setFileContents] = useState({})
   const [currentValue, setCurrentValue] = useState('')
+  const syncingWorkspaceEdit = useRef(false)
   const [mdPreviewState, setMdPreviewState] = useState({})
   
   const extCounts = useFileCounts()
@@ -2224,6 +2225,37 @@ export const CodeEditor = ({
     }
   }
 
+  // Keep open tabs in sync after an approved workspace edit is saved.
+  useEffect(() => {
+    const syncSavedEdit = ({ detail: { filePath, before, after } }) => {
+      const key = getCanonicalMonacoUriString(filePath)
+      const model = findMonacoModel(filePath)
+      const modelText = model?.getValue()
+      const matchesBefore = model && modelText === before.replace(/\r?\n/g, model.getEOL())
+      if (model && !matchesBefore && modelText !== after.replace(/\r?\n/g, model.getEOL())) return
+      if (matchesBefore) {
+        syncingWorkspaceEdit.current = true
+        try {
+          model.pushStackElement()
+          model.pushEditOperations([], [{ range: model.getFullModelRange(), text: after }], () => null)
+          model.pushStackElement()
+        } finally {
+          syncingWorkspaceEdit.current = false
+        }
+      }
+      setFileContents(previous => {
+        const cachedPath = Object.keys(previous).find(name => getCanonicalMonacoUriString(name) === key)
+        return cachedPath ? { ...previous, [cachedPath]: { content: after, isLoading: false } } : previous
+      })
+      if (activeFile && getCanonicalMonacoUriString(activeFile) === key) {
+        setCurrentValue(after)
+        markFileClean(activeFile)
+      }
+    }
+    window.addEventListener('workspace-edit-saved', syncSavedEdit)
+    return () => window.removeEventListener('workspace-edit-saved', syncSavedEdit)
+  }, [activeFile, markFileClean])
+
   // Listen for 'apply-code' events to overwrite the editor cleanly
   useEffect(() => {
     const handleApplyCode = (e) => {
@@ -2359,7 +2391,7 @@ export const CodeEditor = ({
 
   // Handle Content Change — also notify LSP
   const handleEditorChange = (value) => {
-    if (!activeFile) return
+    if (!activeFile || syncingWorkspaceEdit.current) return
     setCurrentValue(value)
 
     setFileContents(prev => ({

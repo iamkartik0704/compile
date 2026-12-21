@@ -85,6 +85,10 @@ For the first public Wails release from this workflow:
 
 The reproduction CLI and GitHub Action capture CTest, Python unittest, Node.js, Go and Rust test failures into a shareable report. Rerun the failed test in the same pinned Linux container from its recorded commit. Compile’s AI Agent can investigate a failure directly from its manifest. [Setup and usage](docs/ctest-repro.md).
 
+## Run a workspace task with the AI Agent
+
+Open the root of a Git repository you trust, configure an AI provider in Settings, and open **AI Agent → Workspace task**. Enter a coding task and choose a test runner and project directory. Compile searches saved repository files, prepares a patch, and tests the proposed snapshot before you inspect and apply the edits. [Runner setup and review](docs/workspace-agent.md).
+
 ## Jenkins
 
 Create a Multibranch Pipeline for `https://github.com/iamkartik0704/compile.git` using the GitHub Branch Source and Pipeline plugins. Set the script path to `Jenkinsfile` and scan trusted branches. Set up a disposable Linux agent labeled `compile-linux-docker` with Git, Bash, curl, Docker Engine, and Buildx. Run jobs on that agent, with zero executors on the Jenkins controller. Grant Docker daemon access to the dedicated build agent and keep it away from fork builds and production credentials.

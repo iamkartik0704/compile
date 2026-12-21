@@ -9,6 +9,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"regexp"
@@ -104,6 +105,10 @@ func runSuite(ctx context.Context, repo, commit string, config runConfig, select
 		return suiteResult{}, err
 	}
 
+	return runArchiveSuite(ctx, archive, config, selected, nil)
+}
+
+func runArchiveSuite(ctx context.Context, archive io.Reader, config runConfig, selected string, target *localDocker) (suiteResult, error) {
 	script, adapter := ctestScript, ""
 	selection := selected
 	switch config.runnerName() {
@@ -122,7 +127,7 @@ func runSuite(ctx context.Context, repo, commit string, config runConfig, select
 		}
 	}
 	name := "compile-ctest-" + strings.ToLower(rand.Text())
-	docker := exec.CommandContext(ctx, "docker", "run", "--rm", "--interactive",
+	args := []string{"run", "--rm", "--interactive",
 		"--name", name, "--platform", platform,
 		"--network", "none", "--read-only", "--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges", "--user", "65532:65532",
@@ -131,7 +136,8 @@ func runSuite(ctx context.Context, repo, commit string, config runConfig, select
 		"--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=512m,mode=1777",
 		"--env", "HOME=/tmp", "--env", "LANG=C.UTF-8",
 		"--entrypoint", "/bin/sh", config.Image, "-ceu", script, "compile-repro",
-		config.ProjectDir, config.BuildType, selection, adapter)
+		config.ProjectDir, config.BuildType, selection, adapter}
+	docker := target.command(ctx, args...)
 	stdout := &limitedBuffer{limit: maxResults}
 	stderr := &limitedBuffer{limit: maxLog}
 	docker.Stdout, docker.Stderr, docker.Stdin = stdout, stderr, archive
@@ -139,8 +145,8 @@ func runSuite(ctx context.Context, repo, commit string, config runConfig, select
 	if ctx.Err() != nil {
 		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = exec.CommandContext(cleanup, "docker", "rm", "--force", name).Run()
-		return suiteResult{}, fmt.Errorf("CI reproduction stopped: %w", ctx.Err())
+		_ = target.command(cleanup, "rm", "--force", name).Run()
+		return suiteResult{}, fmt.Errorf("container test run stopped: %w", ctx.Err())
 	}
 	if stdout.truncated {
 		return suiteResult{}, errors.New("structured test results exceeded 8 MiB")
@@ -149,6 +155,7 @@ func runSuite(ctx context.Context, repo, commit string, config runConfig, select
 		return suiteResult{}, fmt.Errorf("%s could not produce a test result: %v\n%s", config.runnerLabel(), runErr, diagnostic(stderr.data.String()))
 	}
 	var result suiteResult
+	var err error
 	switch config.runnerName() {
 	case "ctest":
 		result, err = parseJUnit(stdout.data.Bytes())

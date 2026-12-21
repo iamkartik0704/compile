@@ -5,6 +5,7 @@ on:
     paths:
       - 'cmd/ctest-repro/**'
       - 'internal/cirepro/**'
+      - 'internal/workspaceagent/**'
       - '.github/actions/ctest-repro/**'
       - '.github/workflows/ctest-repro.yml'
       - 'dev-fixtures/ctest-repro/**'
@@ -16,6 +17,7 @@ on:
     paths:
       - 'cmd/ctest-repro/**'
       - 'internal/cirepro/**'
+      - 'internal/workspaceagent/**'
       - '.github/actions/ctest-repro/**'
       - '.github/workflows/ctest-repro.yml'
       - 'dev-fixtures/ctest-repro/**'
@@ -119,6 +121,11 @@ jobs:
           export COMPILE_MCP_TEST_REPO="$GITHUB_WORKSPACE"
           export COMPILE_MCP_TEST_BUNDLE="$GITHUB_WORKSPACE/output/ci-repro/repro.json"
           go test ./internal/cirepro -run '^TestAgentReplayProcess$' -v
+      - name: Repair and verify a workspace in Docker
+        if: matrix.runner == 'python'
+        env:
+          COMPILE_WORKSPACE_DOCKER_TEST: '1'
+        run: go test ./internal/workspaceagent -count=1 -v
 
   package:
     name: Test the CLI and package downloads
