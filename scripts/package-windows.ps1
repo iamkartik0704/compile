@@ -11,6 +11,7 @@ if ((go env GOOS) -ne 'windows' -or (go env GOARCH) -ne 'amd64') { throw 'Use a 
 $bin = (New-Item -ItemType Directory -Force build/bin).FullName
 $metadata = Get-Content build/windows/info.json -Raw | ConvertFrom-Json
 $metadata.fixed.file_version = "$version.0"
+$metadata.fixed.product_version = "$version.0"
 $metadata.info.'0409'.ProductVersion = $version
 $metadataPath = Join-Path $bin 'windows-info.json'
 [IO.File]::WriteAllText($metadataPath, ($metadata | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))

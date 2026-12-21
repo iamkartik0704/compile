@@ -144,7 +144,9 @@ jobs:
           $process = Start-Process -FilePath $installer -ArgumentList "/S /D=$installDir" -Wait -PassThru -WindowStyle Hidden
           if ($process.ExitCode -ne 0) { throw "Installer exited with $($process.ExitCode)." }
           $app = Get-Item -LiteralPath (Join-Path $installDir 'compile.exe')
-          if ($app.VersionInfo.ProductVersion -ne $version) { throw "Unexpected installed app version." }
+          $info = $app.VersionInfo
+          $productVersion = "$($info.ProductMajorPart).$($info.ProductMinorPart).$($info.ProductBuildPart).$($info.ProductPrivatePart)"
+          if ($productVersion -ne "$version.0") { throw "Unexpected installed app version $productVersion." }
           if (!(Test-Path -LiteralPath (Join-Path $installDir 'Uninstall.exe') -PathType Leaf)) { throw "No uninstaller was installed." }
           $installed = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CompileEditor'
           if ($installed.DisplayVersion -ne $version) { throw "Unexpected registered app version." }
