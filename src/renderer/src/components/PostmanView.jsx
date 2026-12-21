@@ -4,11 +4,12 @@ import { Trash2 } from 'lucide-react'
 import { useAppStore } from '../store/appStore'
 import { Resizer } from './Resizer'
 import ReactMarkdown from 'react-markdown'
+import { workbenchMonacoTheme } from '../utils/workbenchSyntax'
 // import { Resizer } from './Resizer'
 
 export function PostmanView() {
   const { activeTheme } = useAppStore()
-  const monacoTheme = activeTheme === 'light-modern' ? 'vs' : 'vs-dark'
+  const monacoTheme = workbenchMonacoTheme(activeTheme)
 
   const [url, setUrl] = useState(() => localStorage.getItem('postman_last_url') || 'https://jsonplaceholder.typicode.com/todos/1')
   const [method, setMethod] = useState(() => localStorage.getItem('postman_last_method') || 'GET')
@@ -472,9 +473,9 @@ FIX:
                         })
                     }
                   }}
-                  style={{ background: 'var(--accent-color)', color: 'var(--accent-text)', border: 'none', padding: '4px 10px', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold', marginLeft: '10px' }}
+                  className="workbench-action"
                 >
-                  ✨ Debug with AI
+                  Debug with AI
                 </button>
               </div>
             )}
@@ -510,21 +511,15 @@ FIX:
             ) : (
               <div style={{ flex: 1, overflowY: 'auto', padding: '20px', background: 'var(--bg-deep)' }} className="custom-scroll">
                 {aiDebugger.loading ? (
-                  <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '40px' }}>
-                    <div className="loading-spinner" style={{ marginBottom: '16px', fontSize: '24px' }}>⚙️</div>
-                    Analyzing request and response...
+                  <div className="workbench-loading" role="status">
+                    Analyzing request and response…
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                     {aiDebugger.explanation && (
-                      <div style={{ background: 'rgba(255,255,255,0.05)', padding: '20px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)' }}>
-                        <strong style={{ display: 'block', marginBottom: '12px', color: '#10a37f', fontSize: '14px' }}>Explanation:</strong>
-                        <ReactMarkdown
-                          components={{
-                            p: ({ node, ...props }) => <p style={{ margin: '0 0 10px 0', color: 'var(--text-primary)', fontSize: '13px', lineHeight: '1.6' }} {...props} />,
-                            blockquote: ({ node, ...props }) => <blockquote style={{ margin: '0 0 10px 0', padding: '8px 16px', borderLeft: '4px solid #10a37f', color: 'var(--text-muted)', fontStyle: 'italic', background: 'rgba(16, 163, 127, 0.1)' }} {...props} />
-                          }}
-                        >
+                      <div className="workbench-explanation">
+                        <strong>Explanation</strong>
+                        <ReactMarkdown>
                           {aiDebugger.explanation}
                         </ReactMarkdown>
                       </div>

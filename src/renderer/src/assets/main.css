@@ -425,16 +425,6 @@ body {
   opacity: 0.6;
 }
 
-.empty-icon {
-  font-size: 48px;
-  font-weight: 800;
-  background: var(--accent-color);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  margin-bottom: 16px;
-}
-
 .empty-state h2 {
   font-size: 20px;
   font-weight: 600;
@@ -1107,35 +1097,6 @@ button.status-item {
 
 .status-item.clickable:hover svg {
   opacity: 1;
-}
-
-.status-dot-sm {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-.status-dot-sm.ready {
-  background: var(--accent-color);
-  box-shadow: 0 0 6px var(--accent-color);
-}
-
-.status-dot-sm.streaming {
-  background: var(--accent-purple);
-  box-shadow: 0 0 6px var(--accent-purple);
-  animation: pulse-dot 1.5s ease-in-out infinite;
-}
-
-@keyframes pulse-dot {
-
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.4;
-  }
 }
 
 .status-model {

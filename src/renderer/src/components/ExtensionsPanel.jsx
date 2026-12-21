@@ -1,34 +1,22 @@
 import React, { useState } from 'react'
-import { getExtensionsByCategory } from '../utils/extensionRegistry'
 import { Search, Settings, Download, Blocks } from 'lucide-react'
 import { useAppStore } from '../store/appStore'
+import { ThemeSwatch } from './ThemeSwatch'
 
 export function ExtensionsPanel({ width, onOpenExtension }) {
   const [searchQuery, setSearchQuery] = useState('')
   const [activeTab, setActiveTab] = useState('installed') // 'installed' or 'explore'
-  const { extensions, toggleExtension, setActiveTheme } = useAppStore()
+  const { extensions, toggleExtension } = useAppStore()
 
   // We need to re-group using the current global extensions state
   const grouped = {}
   extensions.forEach(ext => {
     // Filter based on active tab
-    if (activeTab === 'installed' && !ext.enabled) return
+    if (activeTab === 'installed' && !ext.enabled && !ext.themeId) return
     
     if (!grouped[ext.category]) grouped[ext.category] = []
     grouped[ext.category].push(ext)
   })
-
-  const handleToggle = (id, category) => {
-    const ext = extensions.find(e => e.id === id)
-    if (!ext) return
-    const newEnabled = !ext.enabled
-    toggleExtension(id, category)
-    
-    // Theme side-effect
-    if (category === 'theme' && newEnabled) {
-      setActiveTheme(id.replace('theme-', ''))
-    }
-  }
 
   return (
     <aside className="sidebar extensions-panel" style={{ width: width ? `${width}px` : '260px' }}>
@@ -56,7 +44,7 @@ export function ExtensionsPanel({ width, onOpenExtension }) {
           <Search size={14} className="search-icon" />
           <input 
             type="text" 
-            placeholder={activeTab === 'installed' ? "Search Installed..." : "Search Extensions in Marketplace"}
+              placeholder={activeTab === 'installed' ? 'Search installed extensions' : 'Search extensions'}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -71,10 +59,23 @@ export function ExtensionsPanel({ width, onOpenExtension }) {
           return (
             <div key={category} className="extension-category">
               <h3 style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-muted)', margin: '15px 0 10px', letterSpacing: '0.5px' }}>
-                {category}
+                {category === 'theme' ? 'Themes' : category}
               </h3>
               
-              {filtered.map(ext => (
+              {filtered.map(ext => ext.themeId ? (
+                <div key={ext.id} className="theme-extension">
+                  <ThemeSwatch colors={ext.swatches} />
+                  <div className="theme-extension-info">
+                    <button type="button" className="theme-extension-name" onClick={() => onOpenExtension?.(ext.id)}>{ext.name}</button>
+                    <p>{ext.description}</p>
+                    <button type="button" className="workbench-action" disabled={ext.enabled}
+                      aria-label={ext.enabled ? `${ext.name} is active` : `Use ${ext.name}`}
+                      onClick={() => toggleExtension(ext.id)}>
+                      {ext.enabled ? 'Active' : 'Use theme'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
                 <div 
                   key={ext.id} 
                   className="extension-item" 
@@ -95,14 +96,14 @@ export function ExtensionsPanel({ width, onOpenExtension }) {
                     <div className="ext-actions" style={{ marginTop: '8px' }}>
                       {ext.enabled ? (
                         <button 
-                          onClick={(e) => { e.stopPropagation(); handleToggle(ext.id, ext.category); }}
+                          onClick={(e) => { e.stopPropagation(); toggleExtension(ext.id); }}
                           style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-base)', padding: '4px 10px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                         >
                           <Settings size={12} /> Manage
                         </button>
                       ) : (
                         <button 
-                          onClick={(e) => { e.stopPropagation(); handleToggle(ext.id, ext.category); }}
+                          onClick={(e) => { e.stopPropagation(); toggleExtension(ext.id); }}
                           style={{ background: 'var(--accent-color)', color: 'var(--accent-text)', border: 'none', padding: '4px 10px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                         >
                           <Download size={12} /> Install

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { Folder, FolderOpen, FileCode, ChevronRight, ChevronDown, FolderSearch, FilePlus, FolderPlus, RefreshCw, Minimize2, Database } from 'lucide-react'
+import { Folder, FolderOpen, FileCode, ChevronRight, ChevronDown, FilePlus, FolderPlus, RefreshCw, Minimize2, Database } from 'lucide-react'
 import { useFileCounts, useFolderCounts } from '../store/diagnosticsStore'
 
 // Renders a compact "3" or "!" pill next to a tree node. Kept as a
@@ -798,34 +798,9 @@ export const Sidebar = ({
             ))}
           </div>
         ) : (
-          <div className="sidebar-empty" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', padding: '40px 20px', textAlign: 'center', color: 'inherit' }}>
-            <FolderSearch size={48} style={{ marginBottom: '16px', opacity: 0.8, color: 'var(--accent-color, #8b5cf6)' }} />
-            <p style={{ margin: '0 0 8px 0', fontSize: '14px', fontWeight: 600, color: 'inherit', opacity: 0.9 }}>No Folder Opened</p>
-            <p style={{ margin: '0 0 24px 0', fontSize: '12px', lineHeight: 1.5, color: 'inherit', opacity: 0.6 }}>You have not yet opened a workspace. Open a folder to view your files and start coding.</p>
-            <button
-              onClick={handleSelectFolder}
-              style={{
-                display: 'flex', alignItems: 'center', gap: '8px',
-                padding: '6px 14px',
-                background: 'transparent',
-                color: 'var(--accent-color, #8b5cf6)',
-                border: '1px solid var(--accent-color, #8b5cf6)',
-                borderRadius: '4px',
-                fontSize: '13px',
-                fontWeight: 500,
-                cursor: 'pointer',
-                transition: 'all 0.2s ease'
-              }}
-              onMouseOver={(e) => {
-                e.currentTarget.style.background = 'var(--accent-color, #8b5cf6)';
-                e.currentTarget.style.color = 'var(--bg-deep, #1e1e1e)';
-              }}
-              onMouseOut={(e) => {
-                e.currentTarget.style.background = 'transparent';
-                e.currentTarget.style.color = 'var(--accent-color, #8b5cf6)';
-              }}
-            >
-              <FolderSearch size={16} />
+          <div className="sidebar-empty">
+            <p>No folder open</p>
+            <button type="button" className="workbench-action" onClick={handleSelectFolder}>
               Open Folder
             </button>
           </div>

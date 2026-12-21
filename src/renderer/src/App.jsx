@@ -8,9 +8,8 @@ import { TerminalPanel } from './components/TerminalPanel'
 import { Resizer } from './components/Resizer'
 import ReactMarkdown from 'react-markdown'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
 import { applyDiff, unescapeXml } from './diffUtils'
-import { Plus, Play, Bug, Maximize2, Minimize2, Trash2, CheckCircle, Circle, RefreshCw, Command, ChevronRight, ChevronDown, ChevronUp, File, Code, Cpu, Activity, Info, LogOut, ArrowRight, X, Search, Settings, User, LayoutGrid, PanelLeft, PanelBottom, PanelRight, Square, Minus, Terminal, Key, ShieldCheck, Sparkles, Folder, GitBranch, Download, Share2 } from 'lucide-react'
+import { Plus, Play, Bug, Maximize2, Minimize2, Trash2, CheckCircle, Circle, RefreshCw, Command, ChevronRight, ChevronDown, ChevronUp, File, Code, Cpu, Activity, Info, LogOut, ArrowRight, X, Search, Settings, User, LayoutGrid, PanelLeft, PanelBottom, Square, Minus, Terminal, Key, ShieldCheck, Folder, GitBranch, Download, Share2 } from 'lucide-react'
 import { getEnclosingScope } from './utils/astParser'
 import { CodebaseVisualizer } from './components/CodebaseVisualizer'
 import { DSAExplainer } from './components/DSAExplainer'
@@ -34,6 +33,10 @@ import { useAuthStore } from './store/authStore'
 import './assets/sidebar.css'
 import './assets/editor.css'
 import './assets/themes.css'
+import './assets/workbench.css'
+import './assets/signature-theme.css'
+import { SIGNATURE_THEME, signatureMono } from './utils/signatureTheme'
+import { workbenchPrismTheme } from './utils/workbenchSyntax'
 import { useShortcutStore, normalizeEventToKeys, keysToString, defaultShortcuts } from './store/shortcutStore'
 import { scanWorkspaceForDiagnostics } from './services/workspaceDiagnosticsScanner'
 import { useDiagnosticsStore } from './store/diagnosticsStore'
@@ -94,7 +97,6 @@ const PROVIDERS = {
   openai: {
     id: 'openai',
     name: 'OpenAI',
-    emoji: '🤖',
     color: '#10a37f',
     prefixes: ['sk-proj-', 'sk-'],
     placeholder: 'sk-proj-xxxxxxxxxxxxxxxxxxxxxxxx'
@@ -102,7 +104,6 @@ const PROVIDERS = {
   anthropic: {
     id: 'anthropic',
     name: 'Anthropic',
-    emoji: '🧠',
     color: '#d4a574',
     prefixes: ['sk-ant-'],
     placeholder: 'sk-ant-api03-xxxxxxxxxxxxxxxx'
@@ -110,7 +111,6 @@ const PROVIDERS = {
   google: {
     id: 'google',
     name: 'Google',
-    emoji: '✦',
     color: '#4285f4',
     prefixes: ['AIza'],
     placeholder: 'AIzaSyxxxxxxxxxxxxxxxxxxxxxxxxx'
@@ -118,7 +118,6 @@ const PROVIDERS = {
   deepseek: {
     id: 'deepseek',
     name: 'DeepSeek',
-    emoji: '🔍',
     color: '#5b6ee1',
     prefixes: [],
     placeholder: 'sk-xxxxxxxxxxxxxxxxxxxxxxxx'
@@ -126,7 +125,6 @@ const PROVIDERS = {
   qwen: {
     id: 'qwen',
     name: 'Qwen',
-    emoji: '☁️',
     color: '#6c5ce7',
     prefixes: [],
     placeholder: 'sk-xxxxxxxxxxxxxxxxxxxxxxxx'
@@ -134,7 +132,6 @@ const PROVIDERS = {
   groq: {
     id: 'groq',
     name: 'Groq',
-    emoji: '⚡',
     color: '#f55036',
     prefixes: ['gsk_'],
     placeholder: 'gsk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
@@ -142,7 +139,6 @@ const PROVIDERS = {
   custom: {
     id: 'custom',
     name: 'Custom',
-    emoji: '🔌',
     color: '#8e44ad',
     prefixes: [],
     placeholder: 'your-custom-api-key'
@@ -150,7 +146,6 @@ const PROVIDERS = {
   meta: {
     id: 'meta',
     name: 'Meta',
-    emoji: '∞',
     color: '#0668e1',
     prefixes: [],
     placeholder: 'your-api-key-here'
@@ -158,7 +153,6 @@ const PROVIDERS = {
   oss: {
     id: 'oss',
     name: 'Open Source',
-    emoji: '🔓',
     color: '#f97316',
     prefixes: [],
     placeholder: 'your-api-key-here'
@@ -1327,6 +1321,8 @@ the new code
 
   const [sidebarWidth, setSidebarWidth] = useState(260)
   const { activePanel, setActivePanel, activeTheme, extensions, autoSave, setAutoSave } = useAppStore()
+  const isSignatureTheme = activeTheme === SIGNATURE_THEME.id
+  const prismTheme = workbenchPrismTheme(activeTheme)
   const isLiveServerEnabled = extensions?.find(e => e.id === 'ext-prod-liveserver')?.enabled
   const [rightPanelWidth, setRightPanelWidth] = useState(320)
 
@@ -1334,7 +1330,12 @@ the new code
   useEffect(() => {
     document.body.style.backgroundColor = '' // Clear inline script fallback
     document.body.className = `theme-${activeTheme}`
-  }, [activeTheme])
+    if (isSignatureTheme) {
+      document.fonts.load(`14px ${signatureMono}`)
+        .then(() => monaco.editor.remeasureFonts())
+        .catch(() => {}) // Monaco uses the configured fallback when the font is unavailable.
+    }
+  }, [activeTheme, isSignatureTheme])
 
   const handleOpenFile = async (path, name, options = {}) => {
     let gitOriginal = null
@@ -2888,10 +2889,13 @@ the new code
       <header className="global-title-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', height: '40px', background: 'var(--bg-activity)', borderBottom: '1px solid var(--border-base)', flexShrink: 0, userSelect: 'none', WebkitAppRegion: 'drag' , '--wails-draggable': 'drag'}}>
 
         {/* Left Section */}
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '24px', WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag', paddingLeft: navigator.userAgent.toLowerCase().includes('mac') ? '72px' : '0' }}>
+        <div className="workbench-title-left" style={{ WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag', paddingLeft: navigator.userAgent.toLowerCase().includes('mac') ? '72px' : '0' }}>
         {/* <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '24px', WebkitAppRegion: 'no-drag', paddingLeft: navigator.userAgent.toLowerCase().includes('mac') ? '72px' : '0' }}> */}
-          <span style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--accent-color, #8b5cf6)', letterSpacing: '0.5px' }}>comπle</span>
-          <div style={{ display: 'flex', gap: '16px', fontSize: '13px', color: 'var(--text-muted)' }}>
+          <span className="workbench-brand" style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--accent-color, #8b5cf6)', letterSpacing: '0.5px' }}>
+            {isSignatureTheme && <span className="signature-pi" aria-hidden="true">π</span>}
+            comπle
+          </span>
+          <div className="workbench-menus">
             {(menuDefsRef.current = [
               {
                 name: 'File', items: [
@@ -3235,10 +3239,7 @@ the new code
           </div>
         </div>
 
-        {/* Center Section */}
-        {/* <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '16px', WebkitAppRegion: 'no-drag' }}> */}
-        {/* Center Section */}
-<div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '16px', WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag' }}>
+        <div className="workbench-title-center" style={{ WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag' }}>
           <button
             type="button"
             className="command-center"
@@ -3253,15 +3254,14 @@ the new code
           </button>
         </div>
 
-        {/* Right Section */}
-        {/* <div style={{ flex: 1, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px', WebkitAppRegion: 'no-drag' }}> */}
-        <div style={{ flex: 1, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px', WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag' }}>
-          <div style={{ display: 'flex', gap: '4px', color: 'var(--text-muted)', marginRight: '8px' }}>
-            <div onClick={() => setActivePanel(activePanel === 'explorer' ? null : 'explorer')} style={{ padding: '4px', borderRadius: '4px', cursor: 'pointer', display: 'flex', background: activePanel === 'explorer' ? 'var(--bg-dark)' : 'transparent' }} title="Toggle Sidebar"><PanelLeft size={14} /></div>
-            <div onClick={() => setShowTerminal(!showTerminal)} style={{ padding: '4px', borderRadius: '4px', cursor: 'pointer', display: 'flex', background: showTerminal ? 'var(--bg-dark)' : 'transparent' }} title="Toggle Terminal"><PanelBottom size={14} /></div>
-            <div onClick={() => setRightPanel(rightPanel === 'chat' ? null : 'chat')} style={{ padding: '4px', borderRadius: '4px', cursor: 'pointer', display: 'flex', background: rightPanel === 'chat' ? 'var(--bg-dark)' : 'transparent' }} title="Toggle AI Agent"><PanelRight size={14} /></div>
+        <div className="workbench-title-right" style={{ WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag' }}>
+          <div className="workbench-layout-buttons">
+            <button type="button" className="workbench-icon-button" aria-label="Toggle Sidebar" aria-pressed={activePanel === 'explorer'}
+              title="Toggle Sidebar" onClick={() => setActivePanel(activePanel === 'explorer' ? null : 'explorer')}><PanelLeft size={14} /></button>
+            <button type="button" className="workbench-icon-button" aria-label="Toggle Terminal" aria-pressed={showTerminal}
+              title="Toggle Terminal" onClick={() => setShowTerminal(!showTerminal)}><PanelBottom size={14} /></button>
           </div>
-          <div className="model-selector-wrapper" style={{ marginRight: '8px' }}>
+          <div className="model-selector-wrapper">
             <select
               id="model-selector"
               className="model-selector"
@@ -3289,34 +3289,26 @@ the new code
             </select>
           </div>
 
-          <div style={{ display: 'flex', gap: '16px', color: 'var(--text-muted)', alignItems: 'center' }}>
-            <Settings size={16} style={{ cursor: 'pointer' }} onClick={() => { window.dispatchEvent(new CustomEvent('open-settings', { detail: 'ai-agent' })); handleOpenFile('settings:main', 'Settings'); }} title="Settings" />
-          </div>
+          <button type="button" className="workbench-icon-button" aria-label="AI settings" title="AI settings"
+            onClick={() => { window.dispatchEvent(new CustomEvent('open-settings', { detail: 'ai-agent' })); handleOpenFile('settings:main', 'Settings'); }}>
+            <Settings size={16} />
+          </button>
 
           <button
+            type="button"
+            className="workbench-agent-toggle"
+            aria-pressed={rightPanel === 'chat'}
             onClick={() => setRightPanel(rightPanel === 'chat' ? null : 'chat')}
-            style={{
-              display: 'flex', alignItems: 'center', gap: '6px',
-              background: rightPanel === 'chat' ? 'var(--bg-dark)' : 'transparent',
-              color: rightPanel === 'chat' ? 'var(--accent-color, #8b5cf6)' : 'var(--text-muted)',
-              border: `1px solid ${rightPanel === 'chat' ? 'var(--accent-color, #8b5cf6)' : 'var(--border-base)'}`,
-              padding: '4px 10px', borderRadius: '6px', fontSize: '11px',
-              fontWeight: '500', cursor: 'pointer', WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag',
-              // fontWeight: '500', cursor: 'pointer', WebkitAppRegion: 'no-drag','--wails-draggable': 'drag',
-              transition: 'all 0.2s'
-            }}
             title="Toggle AI Agent"
           >
-            <div style={{ width: '6px', height: '6px', borderRadius: '50%', background: rightPanel === 'chat' ? 'var(--accent-color, #8b5cf6)' : 'var(--text-muted)' }} />
             AI Agent
           </button>
 
           {navigator.userAgent.toLowerCase().includes('mac') ? null : (
-            <div style={{ display: 'flex', gap: '12px', color: 'var(--text-muted)', alignItems: 'center', marginLeft: '12px', WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag' }}>
-            {/* <div style={{ display: 'flex', gap: '12px', color: 'var(--text-muted)', alignItems: 'center', marginLeft: '12px', WebkitAppRegion: 'no-drag' ,'--wails-draggable': 'drag'}}> */}
-              <div style={{ padding: '4px 8px', cursor: 'pointer', display: 'flex', borderRadius: '4px', transition: 'all 0.1s' }} onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(128, 128, 128, 0.2)'} onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'} onClick={() => window.api?.minimizeWindow?.()} title="Minimize"><Minus size={16} /></div>
-              <div style={{ padding: '4px 8px', cursor: 'pointer', display: 'flex', borderRadius: '4px', transition: 'all 0.1s' }} onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(128, 128, 128, 0.2)'} onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'} onClick={() => window.api?.maximizeWindow?.()} title="Maximize"><Square size={14} /></div>
-              <div style={{ padding: '4px 8px', cursor: 'pointer', display: 'flex', borderRadius: '4px', transition: 'all 0.1s', color: 'inherit' }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#e81123'; e.currentTarget.style.color = '#fff' }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; e.currentTarget.style.color = 'inherit' }} onClick={() => window.api?.closeWindow?.()} title="Close"><X size={16} /></div>
+            <div className="workbench-window-buttons">
+              <button type="button" className="workbench-icon-button" onClick={() => window.api?.minimizeWindow?.()} aria-label="Minimize" title="Minimize"><Minus size={16} /></button>
+              <button type="button" className="workbench-icon-button" onClick={() => window.api?.maximizeWindow?.()} aria-label="Maximize" title="Maximize"><Square size={14} /></button>
+              <button type="button" className="workbench-icon-button close-window" onClick={() => window.api?.closeWindow?.()} aria-label="Close" title="Close"><X size={16} /></button>
             </div>
           )}
         </div>
@@ -3705,11 +3697,12 @@ the new code
                     </button>
                     <div style={{ flex: 1 }}></div>
                     <button
+                      type="button"
+                      className="workbench-action"
                       onClick={handleFixWithAi}
                       disabled={aiDebugger.loading || isStreaming}
-                      style={{ background: 'var(--accent-color)', color: 'var(--accent-text)', border: 'none', padding: '4px 10px', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}
                     >
-                      ✨ Fix with AI
+                      Fix with AI
                     </button>
                   </div>
 
@@ -3726,30 +3719,24 @@ the new code
                     {bottomTab === 'ai-debugger' && (
                       <div className="ai-debugger-panel" style={{ position: 'absolute', inset: 0, zIndex: 2, padding: '16px', background: 'var(--bg-deep)', display: 'flex', flexDirection: 'column' }}>
                         {aiDebugger.loading ? (
-                          <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                            <div className="loading-spinner" style={{ marginBottom: '16px', fontSize: '24px' }}>⚙️</div>
-                            Analyzing terminal error...
+                          <div className="workbench-loading" role="status">
+                            Analyzing terminal output…
                           </div>
                         ) : (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', flex: 1, minHeight: 0 }}>
                             {aiDebugger.explanation && (
-                              <div style={{ background: 'rgba(255,255,255,0.05)', padding: '16px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)', overflowY: 'auto', maxHeight: '200px' }}>
-                                <strong style={{ display: 'block', marginBottom: '8px', color: '#10a37f' }}>Explanation:</strong>
-                                <ReactMarkdown
-                                  components={{
-                                    p: ({ node, ...props }) => <p style={{ margin: '0 0 8px 0', color: '#e2e2e2', fontSize: '13px', lineHeight: '1.5' }} {...props} />,
-                                    blockquote: ({ node, ...props }) => <blockquote style={{ margin: '0 0 8px 0', padding: '4px 12px', borderLeft: '4px solid #10a37f', color: '#a0a0a0', fontStyle: 'italic', background: 'rgba(16, 163, 127, 0.1)' }} {...props} />
-                                  }}
-                                >
+                              <div className="workbench-explanation" style={{ overflowY: 'auto', maxHeight: '200px' }}>
+                                <strong>Explanation</strong>
+                                <ReactMarkdown>
                                   {aiDebugger.explanation}
                                 </ReactMarkdown>
                               </div>
                             )}
                             {aiDebugger.codeFix && (
                               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-                                <strong style={{ display: 'block', marginBottom: '8px', color: '#e2e2e2' }}>Proposed Fix:</strong>
+                                <strong style={{ display: 'block', marginBottom: '8px', color: 'var(--text-primary)' }}>Proposed fix</strong>
                                 <div style={{ flex: 1, overflow: 'auto', border: '1px solid var(--border-base)', borderRadius: '8px', background: 'var(--bg-elevated)', marginBottom: '12px' }}>
-                                  <SyntaxHighlighter language="javascript" style={vscDarkPlus} customStyle={{ margin: 0, fontSize: '13px', background: 'transparent' }}>
+                                  <SyntaxHighlighter language="javascript" style={prismTheme} customStyle={{ margin: 0, fontSize: '13px', background: 'transparent' }}>
                                     {(() => {
                                       const matches = [...aiDebugger.codeFix.matchAll(/<replace>([\s\S]*?)<\/replace>/g)]
                                       return matches.length > 0 ? matches.map(m => m[1].trim()).join('\n// ...\n') : aiDebugger.codeFix
@@ -3892,13 +3879,9 @@ the new code
                       {/* ── Message List ── */}
                       <div className="message-list" style={{ flex: 1, overflowY: 'auto' }}>
                         {messages.length === 0 && (
-                          <div className="empty-state">
-                            <div className="empty-icon">π</div>
-                            <h2>comπle AI</h2>
-                            <p>Send a prompt to start a conversation.</p>
-                            <p className="empty-hint">
-                              Try: &quot;Write a function to sort an array&quot; or &quot;Fix this bug in my auth logic&quot;
-                            </p>
+                          <div className="empty-state agent-empty">
+                            <h2>AI Agent</h2>
+                            <p>Ask about a file or use Workspace task to prepare and test an edit.</p>
                           </div>
                         )}
                         {messages.map((msg, i) => (
@@ -3957,7 +3940,7 @@ the new code
                                                 <SyntaxHighlighter
                                                   {...props}
                                                   children={String(children).replace(/\n$/, '')}
-                                                  style={vscDarkPlus}
+                                                  style={prismTheme}
                                                   language={match[1]}
                                                   PreTag="div"
                                                   customStyle={{ margin: 0, borderRadius: '6px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', overflowX: 'auto' }}
@@ -3990,7 +3973,7 @@ the new code
                                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
                                         {msg.files.map((f, i) => (
                                           <div key={i} className="context-chip" style={{ cursor: 'default' }}>
-                                            <span style={{opacity: 0.7}}>📎</span> {f.name}
+                                            {f.name}
                                           </div>
                                         ))}
                                       </div>
@@ -4161,7 +4144,7 @@ the new code
                             <div className="composer-attachments">
                               {contextMentions.map((mention, idx) => (
                                 <div key={idx} className="context-chip">
-                                  <span style={{opacity: 0.7}}>📄</span> {mention.label}
+                                  {mention.label}
                                   <button
                                     onClick={() => setContextMentions(prev => prev.filter((_, i) => i !== idx))}
                                     className="remove-context-btn"
@@ -4395,8 +4378,7 @@ the new code
                   {currentChordDisplay}
                 </div>
               )}
-              <span className="status-item">
-                <span className={`status-dot-sm ${isStreaming ? 'streaming' : 'ready'}`}></span>
+              <span className="status-item" role="status">
                 {isStreaming ? 'Streaming' : 'Ready'}
               </span>
               <span className="status-item status-model">
@@ -4434,8 +4416,11 @@ the new code
                   </span>
                 </>
               )}
-              <span
+              <button
+                type="button"
                 className="status-item clickable"
+                aria-pressed={autoCompleteEnabled}
+                aria-label="AI autocomplete"
                 onClick={() => {
                   const newState = !autoCompleteEnabled;
                   localStorage.setItem('editor-inlineSuggest', newState.toString());
@@ -4444,8 +4429,8 @@ the new code
                 }}
                 title="Toggle AI Autocomplete"
               >
-                <Sparkles size={12} /> πlot Autocomplete: {autoCompleteEnabled ? <span style={{ color: 'var(--accent-color)' }}>On</span> : <span>Off</span>}
-              </span>
+                AI autocomplete <span className={autoCompleteEnabled ? 'status-enabled' : undefined}>{autoCompleteEnabled ? 'On' : 'Off'}</span>
+              </button>
               <span
                 className="status-item clickable"
                 onClick={() => setShowTerminal(!showTerminal)}

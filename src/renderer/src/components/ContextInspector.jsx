@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { X, Sparkles, Code2, Database, DollarSign, ToggleLeft, ToggleRight } from 'lucide-react'
+import { X, Code2, Database, DollarSign, ToggleLeft, ToggleRight } from 'lucide-react'
 import { skeletonizeCode } from '../utils/astParser'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
+import { useAppStore } from '../store/appStore'
+import { workbenchPrismTheme } from '../utils/workbenchSyntax'
 
 function getLanguageFromPath(path) {
   if (!path) return 'javascript'
@@ -26,6 +27,7 @@ function getLanguageFromPath(path) {
 }
 
 export function ContextInspector({ isOpen, onClose, originalCode, filePath }) {
+  const prismTheme = useAppStore(state => workbenchPrismTheme(state.activeTheme))
   const [skeletonCode, setSkeletonCode] = useState('')
   const [errorMsg, setErrorMsg] = useState(null)
   const [notice, setNotice] = useState(null)
@@ -121,7 +123,6 @@ export function ContextInspector({ isOpen, onClose, originalCode, filePath }) {
       }}>
         <div>
           <h2 style={{ margin: 0, color: 'var(--text-primary)', fontSize: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Sparkles size={20} color="var(--accent-color)" />
             Context Optimization Dashboard
           </h2>
           <p style={{ margin: '4px 0 0', color: 'var(--text-muted)', fontSize: '13px' }}>
@@ -199,7 +200,7 @@ export function ContextInspector({ isOpen, onClose, originalCode, filePath }) {
           <div style={{ flex: 1, overflow: 'auto', background: 'var(--bg-surface)' }}>
             <SyntaxHighlighter
               language={getLanguageFromPath(filePath) || 'javascript'}
-              style={vscDarkPlus}
+              style={prismTheme}
               customStyle={{ margin: 0, padding: '20px', background: 'transparent', fontSize: '13px', lineHeight: '1.5' }}
             >
               {originalCode || ''}
@@ -231,7 +232,7 @@ export function ContextInspector({ isOpen, onClose, originalCode, filePath }) {
             ) : (
               <SyntaxHighlighter
                 language={getLanguageFromPath(filePath) || 'javascript'}
-                style={vscDarkPlus}
+                style={prismTheme}
                 customStyle={{ margin: 0, padding: '20px', background: 'transparent', fontSize: '13px', lineHeight: '1.5' }}
               >
                 {skeletonCode || ''}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { WORKBENCH_THEMES } from '../utils/workbenchThemes'
 import { Search, ChevronRight, Settings2, SearchX } from 'lucide-react'
 import { useAppStore } from '../store/appStore'
 import '../assets/settings.css'
@@ -125,12 +126,7 @@ export function SettingsEditor() {
     { value: 'onWindowChange', label: 'On Window Change' }
   ]
 
-  const themeOptions = [
-    { value: 'compile-dark', label: 'Compile Dark' },
-    { value: 'dark-plus', label: 'Dark+' },
-    { value: 'dracula', label: 'Dracula' },
-    { value: 'light-modern', label: 'Light Modern' }
-  ]
+  const themeOptions = WORKBENCH_THEMES.map(({ id, label }) => ({ value: id, label }))
 
   const allSettings = {
     'text-editor': [

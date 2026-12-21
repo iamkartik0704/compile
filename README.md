@@ -100,6 +100,10 @@ The reproduction CLI and GitHub Action capture CTest, Python unittest, Node.js, 
 
 Open the root of a Git repository you trust, configure an AI provider in Settings, and open **AI Agent → Workspace task**. Enter a coding task and choose a test runner and project directory. Compile searches saved repository files, prepares a patch, and tests the proposed snapshot before you inspect and apply the edits. [Runner setup and review](docs/workspace-agent.md).
 
+## Workbench themes
+
+Open **Extensions → Installed → Themes** to see the five bundled theme extensions and their palettes. Choose **Use theme**, or open **Preferences: Color Theme** from the command palette to preview a theme with the arrow keys. Settings and Extensions both show the active theme, and Compile restores it when reopened.
+
 ## Jenkins
 
 Create a Multibranch Pipeline for `https://github.com/iamkartik0704/compile.git` using the GitHub Branch Source and Pipeline plugins. Set the script path to `Jenkinsfile` and scan trusted branches. Set up a disposable Linux agent labeled `compile-linux-docker` with Git, Bash, curl, Docker Engine, and Buildx. Run jobs on that agent, with zero executors on the Jenkins controller. Grant Docker daemon access to the dedicated build agent and keep it away from fork builds and production credentials.
