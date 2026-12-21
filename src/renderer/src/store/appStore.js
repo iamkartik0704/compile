@@ -1,33 +1,36 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { EXTENSIONS } from '../utils/extensionRegistry'
+import { activateThemeExtensions, DEFAULT_THEME, resolveThemeId } from '../utils/workbenchThemes'
 
 export const useAppStore = create(
   persist(
     (set) => ({
       activePanel: 'explorer', // 'explorer', 'search', 'git', 'extensions', 'settings'
-      activeTheme: 'compile-dark', // 'compile-dark', 'dark-plus', 'light-modern', 'dracula'
+      activeTheme: DEFAULT_THEME,
       extensions: EXTENSIONS,
       autoSave: true,
       breakpoints: {}, // { [filePath]: number[] }
       
       setActivePanel: (panel) => set({ activePanel: panel }),
-      setActiveTheme: (theme) => set({ activeTheme: theme }),
+      setActiveTheme: (theme) => set(state => {
+        const activeTheme = resolveThemeId(theme)
+        return { activeTheme, extensions: activateThemeExtensions(state.extensions, activeTheme) }
+      }),
       setAutoSave: (val) => set({ autoSave: val }),
       setBreakpoints: (file, bps) => set((state) => ({ breakpoints: { ...state.breakpoints, [file]: bps } })),
       
-      toggleExtension: (id, category) => set((state) => ({
-        extensions: state.extensions.map(ext => {
+      toggleExtension: (id) => set((state) => {
+        const themeId = state.extensions.find(ext => ext.id === id)?.themeId
+        if (themeId) return { activeTheme: themeId, extensions: activateThemeExtensions(state.extensions, themeId) }
+        return { extensions: state.extensions.map(ext => {
           if (ext.id === id) {
             const newEnabled = !ext.enabled
             return { ...ext, enabled: newEnabled, installed: newEnabled ? true : ext.installed }
           }
-          if (category === 'theme' && ext.category === 'theme') {
-            return { ...ext, enabled: false }
-          }
           return ext
-        })
-      }))
+        }) }
+      })
     }),
     {
       name: 'app-storage',
@@ -37,9 +40,10 @@ export const useAppStore = create(
         enabledExtensions: state.extensions.filter(e => e.enabled).map(e => e.id)
       }),
       merge: (persistedState, currentState) => {
+        const activeTheme = resolveThemeId(persistedState?.activeTheme)
         const mergedExtensions = currentState.extensions.map(ext => {
           // If enabledExtensions is undefined, we use the default ext.enabled
-          const isEnabled = persistedState.enabledExtensions 
+          const isEnabled = persistedState?.enabledExtensions
             ? persistedState.enabledExtensions.includes(ext.id) 
             : ext.enabled
             
@@ -51,9 +55,9 @@ export const useAppStore = create(
         })
         return {
           ...currentState,
-          activeTheme: persistedState.activeTheme || currentState.activeTheme,
-          autoSave: persistedState.autoSave ?? currentState.autoSave,
-          extensions: mergedExtensions
+          activeTheme,
+          autoSave: persistedState?.autoSave ?? currentState.autoSave,
+          extensions: activateThemeExtensions(mergedExtensions, activeTheme)
         }
       }
     }

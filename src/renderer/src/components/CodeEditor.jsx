@@ -3,15 +3,15 @@ import Editor, { loader, DiffEditor, useMonaco } from '@monaco-editor/react'
 import * as monaco from 'monaco-editor'
 import { emmetHTML, emmetCSS, emmetJSX } from 'emmet-monaco-es'
 import { applyDiff } from '../diffUtils'
-import { X, Save, Circle, Sparkles, ChevronRight, AlertTriangle, Info, CheckCircle, Loader2, Code2, Play } from 'lucide-react'
+import { X, Save, Circle, ChevronRight, AlertTriangle, Info, CheckCircle, Loader2, Code2, Play } from 'lucide-react'
 import { ContextInspector } from './ContextInspector'
 import { GitGraph } from './GitGraph'
 import { PostmanView } from './PostmanView'
 import { SettingsEditor } from './SettingsEditor'
 import { KeyboardShortcuts } from './KeyboardShortcuts'
+import { ThemeSwatch } from './ThemeSwatch'
 import ReactMarkdown from 'react-markdown'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
 import { useAppStore } from '../store/appStore'
 import { EXTENSIONS } from '../utils/extensionRegistry'
 import { runEsLint, runPrettier, formatWithPrettier, isExtensionEnabled } from '../utils/linterService'
@@ -29,7 +29,8 @@ import {
   subscribeToLspMessages
 } from '../services/workspaceDiagnosticsScanner'
 import { registerToadCode } from '../monaco-toadcode'
-import { SIGNATURE_THEME, signatureMonaco, signatureMono, signaturePrism, workbenchMonacoTheme } from '../utils/signatureTheme'
+import { SIGNATURE_THEME, signatureMono } from '../utils/signatureTheme'
+import { registerWorkbenchMonacoThemes, workbenchMonacoTheme, workbenchPrismTheme } from '../utils/workbenchSyntax'
 
 // --- Monaco Workers ---
 import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker'
@@ -59,7 +60,7 @@ if (!self.MonacoEnvironment) {
 }
 
 loader.config({ monaco })
-monaco.editor.defineTheme(SIGNATURE_THEME.id, signatureMonaco)
+registerWorkbenchMonacoThemes(monaco)
 
 // ─── Global Keybinding Registry Sync ───
 let isMonacoKeybindingsSynced = false;
@@ -938,7 +939,7 @@ export const CodeEditor = ({
   }
 
   // Use global app store for extensions and theme
-  const { extensions, toggleExtension, activeTheme, setActiveTheme, autoSave } = useAppStore()
+  const { extensions, toggleExtension, activeTheme, autoSave } = useAppStore()
   const getShortcut = useShortcutStore(state => state.getShortcut)
   const formatShortcut = (id, fallback) => {
     const keys = getShortcut(id)
@@ -2469,12 +2470,11 @@ export const CodeEditor = ({
     }
     if (currentChord.length > 0) chords.push(currentChord);
 
-    const Action = isSignatureTheme ? 'button' : 'div'
     return (
-      <Action
+      <button
         key={id}
-        type={isSignatureTheme ? 'button' : undefined}
-        className="empty-action-item" 
+        type="button"
+        className="empty-action-item"
         onClick={() => window.dispatchEvent(new CustomEvent('execute-global-action', { detail: id }))}
       >
         <span className="empty-action-label">{label}</span>
@@ -2490,17 +2490,16 @@ export const CodeEditor = ({
             </span>
           ))}
         </span>
-      </Action>
+      </button>
     )
   }
 
   if (openFiles.length === 0) {
-    if (isSignatureTheme) {
-      return (
-        <div className="editor-empty signature-empty">
-          <div className="signature-welcome">
+    return (
+        <div className={`editor-empty ${isSignatureTheme ? 'signature-empty' : 'compact-empty'}`}>
+          <div className={isSignatureTheme ? 'signature-welcome' : 'compact-welcome'}>
             <div className="signature-intro">
-              <span className="signature-pi" aria-hidden="true">π</span>
+              {isSignatureTheme && <span className="signature-pi" aria-hidden="true">π</span>}
               {projectRoot ? (
                 <h1>Open a <strong>file.</strong></h1>
               ) : (
@@ -2516,31 +2515,6 @@ export const CodeEditor = ({
             </div>
           </div>
         </div>
-      )
-    }
-    return (
-      <div className="editor-empty">
-        <div className="editor-logo">
-          <svg width="200" height="200" viewBox="0 0 24 24" fill="none" stroke="url(#pi-gradient)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.35 }}>
-            <defs>
-              <linearGradient id="pi-gradient" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="var(--accent-purple, #8b5cf6)" />
-                <stop offset="100%" stopColor="var(--accent-blue, #3b82f6)" />
-              </linearGradient>
-            </defs>
-            <path d="M9 4v16"></path>
-            <path d="M4 7c0-1.7 1.3-3 3-3h13"></path>
-            <path d="M18 20c-1.7 0-3-1.3-3-3V4"></path>
-          </svg>
-        </div>
-        
-        <div className="editor-empty-actions">
-          {renderEmptyAction('file.openFolder', 'Ctrl+K Ctrl+O', 'Open Folder')}
-          {renderEmptyAction('file.open', 'Ctrl+O', 'Open File')}
-          {renderEmptyAction('ai.chat', 'Ctrl+L', 'Open AI Agent')}
-          {renderEmptyAction('general.settings', 'Ctrl+,', 'Open Settings')}
-        </div>
-      </div>
     )
   }
 
@@ -2578,7 +2552,6 @@ export const CodeEditor = ({
               }}
               style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--bg-elevated)', color: 'var(--accent-color)', padding: '4px 12px', border: '1px solid var(--border-base)', borderRadius: '4px', cursor: 'pointer', fontWeight: 500, fontSize: '0.85rem' }}
             >
-              <Sparkles size={14} />
               Compress Context
             </button>
           )}
@@ -2603,7 +2576,7 @@ export const CodeEditor = ({
               }}
               style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--accent-color)', color: 'var(--bg-deep)', padding: '4px 12px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 500, fontSize: '0.85rem' }}
             >
-              ▶ Run
+              Run
             </button>
           )}
           
@@ -2880,20 +2853,22 @@ export const CodeEditor = ({
             const ext = extensions.find(e => e.id === extId)
             if (!ext) return <div className="editor-loading" style={{ padding: '20px' }}>Extension not found.</div>
             
-            const handleToggle = () => {
-              const newEnabled = !ext.enabled
-              toggleExtension(extId, ext.category)
-              if (ext.category === 'theme' && newEnabled) {
-                setActiveTheme(extId.replace('theme-', ''))
-              }
-            }
+            const handleToggle = () => toggleExtension(extId)
+
+            if (ext.themeId) return (
+              <section className="theme-extension-detail" aria-label={ext.name}>
+                <ThemeSwatch colors={ext.swatches} />
+                <h1>{ext.name}</h1>
+                <p>{ext.description}</p>
+                <button type="button" className="workbench-action" disabled={ext.enabled} onClick={handleToggle}>
+                  {ext.enabled ? 'Active theme' : 'Use theme'}
+                </button>
+              </section>
+            )
 
             return (
               <div style={{ padding: '40px', color: 'var(--text-main)', maxWidth: '800px', margin: '0 auto', overflowY: 'auto', height: '100%' }}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '20px', marginBottom: '30px' }}>
-                  <div style={{ width: '80px', height: '80px', backgroundColor: 'var(--bg-elevated)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--border-base)' }}>
-                    <span style={{ fontSize: '32px' }}>🧩</span>
-                  </div>
                   <div>
                     <h1 style={{ fontSize: '24px', margin: '0 0 8px 0', color: 'var(--text-primary)' }}>{ext.name}</h1>
                     <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '16px' }}>
@@ -2925,7 +2900,7 @@ export const CodeEditor = ({
                   const match = /language-(\w+)/.exec(className || '')
                   return !inline && match ? (
                     <SyntaxHighlighter
-                      style={isSignatureTheme ? signaturePrism : vscDarkPlus}
+                      style={workbenchPrismTheme(activeTheme)}
                       language={match[1]}
                       PreTag="div"
                       {...props}

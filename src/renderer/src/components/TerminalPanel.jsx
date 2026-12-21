@@ -5,77 +5,38 @@ import 'xterm/css/xterm.css'
 import '../assets/terminal.css'
 import { useAppStore } from '../store/appStore'
 import { SIGNATURE_THEME, signatureMonoStack, signatureTerminal } from '../utils/signatureTheme'
+import { getMonacoPalette } from '../utils/workbenchSyntax'
 
 const DEFAULT_MONO = '"JetBrains Mono", "Fira Code", monospace'
 
-const getXtermTheme = (activeTheme) => {
-  if (activeTheme === SIGNATURE_THEME.id) return signatureTerminal
+const darkAnsi = {
+  red: '#f1a19c', green: '#a7c995', yellow: '#e3c68a', blue: '#8cc5f4',
+  magenta: '#c4a8d7', cyan: '#9ccfd4'
+}
 
-  if (activeTheme === 'compile-dark') {
-    return {
-      background: '#111111',
-      foreground: '#d4d4d4',
-      cursor: '#ebd79e',
-      selection: 'rgba(235, 215, 158, 0.3)',
-      black: '#000000',
-      red: '#cd3131',
-      green: '#0dbc79',
-      yellow: '#e5e510',
-      blue: '#2472c8',
-      magenta: '#bc3fbc',
-      cyan: '#11a8cd',
-      white: '#e5e5e5',
-    }
-  }
+const lightAnsi = {
+  red: '#9d3035', green: '#286642', yellow: '#80510e', blue: '#005e9c',
+  magenta: '#644399', cyan: '#12676f'
+}
 
-  if (activeTheme === 'light-modern') {
-    return {
-      background: '#ffffff',
-      foreground: '#333333',
-      cursor: '#007acc',
-      selection: '#007acc40',
-      black: '#000000',
-      red: '#cd3131',
-      green: '#00bc00',
-      yellow: '#949800',
-      blue: '#0451a5',
-      magenta: '#bc05bc',
-      cyan: '#0598bc',
-      white: '#555555',
-    }
-  }
-  
-  if (activeTheme === 'dracula') {
-    return {
-      background: '#282a36',
-      foreground: '#f8f8f2',
-      cursor: '#f8f8f2',
-      selection: '#44475a',
-      black: '#21222c',
-      red: '#ff5555',
-      green: '#50fa7b',
-      yellow: '#f1fa8c',
-      blue: '#bd93f9',
-      magenta: '#ff79c6',
-      cyan: '#8be9fd',
-      white: '#f8f8f2',
-    }
-  }
-  
-  // Default Dark Plus
+const draculaAnsi = {
+  red: '#f4a6ba', green: '#a0dcaa', yellow: '#f1e1a2', blue: '#a3def0',
+  magenta: '#c8a7fa', cyan: '#a3e4d7'
+}
+
+function getXtermTheme(theme) {
+  if (theme === SIGNATURE_THEME.id) return signatureTerminal
+  const palette = getMonacoPalette(theme)
+  const ansi = theme === 'light-modern' ? lightAnsi : theme === 'dracula' ? draculaAnsi : darkAnsi
   return {
-    background: '#1e1e1e',
-    foreground: '#cccccc',
-    cursor: '#ffffff',
-    selection: '#264f78',
-    black: '#000000',
-    red: '#cd3131',
-    green: '#0dbc79',
-    yellow: '#e5e510',
-    blue: '#2472c8',
-    magenta: '#bc3fbc',
-    cyan: '#11a8cd',
-    white: '#e5e5e5',
+    background: palette.ground, foreground: palette.text, cursor: palette.cursor,
+    cursorAccent: palette.ground, selectionBackground: palette.selection,
+    black: '#292929', white: theme === 'light-modern' ? '#4c5968' : palette.text,
+    brightBlack: palette.muted,
+    ...ansi,
+    brightRed: ansi.red, brightGreen: ansi.green, brightYellow: ansi.yellow,
+    brightBlue: ansi.blue, brightMagenta: ansi.magenta, brightCyan: ansi.cyan,
+    brightWhite: theme === 'light-modern' ? '#364657' : '#ffffff'
   }
 }
 
@@ -296,11 +257,8 @@ export const TerminalPanel = forwardRef(({ height, cwd, onFixWithAi, hideHeader 
         <div className="terminal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingRight: '12px' }}>
           <span className="terminal-title">Terminal</span>
           {onFixWithAi && (
-            <button 
-              onClick={onFixWithAi} 
-              style={{ background: 'var(--accent-color)', color: 'var(--accent-text)', border: 'none', padding: '2px 8px', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}
-            >
-              ✨ Fix with AI
+            <button type="button" className="workbench-action" onClick={onFixWithAi}>
+              Fix with AI
             </button>
           )}
         </div>

@@ -5,7 +5,7 @@ import { scorePath, scoreLabel, highlightRuns } from '../utils/fuzzyMatch'
 import { getDocumentSymbols } from '../utils/documentSymbols'
 import { useAppStore } from '../store/appStore'
 import { useShortcutStore } from '../store/shortcutStore'
-import { SIGNATURE_THEME } from '../utils/signatureTheme'
+import { WORKBENCH_THEMES } from '../utils/workbenchThemes'
 import '../assets/quickopen.css'
 
 // Quick Open: one palette for files (default), commands (">"), symbols in the
@@ -16,14 +16,6 @@ const RECENT_FILES_KEY = 'quickopen-recent-files'
 const RECENT_COMMANDS_KEY = 'quickopen-recent-commands'
 const MAX_RECENT_FILES = 30
 const MAX_RECENT_COMMANDS = 8
-
-const THEMES = [
-  { id: 'compile-dark', label: 'comπle Dark', keywords: 'compile dark' },
-  { id: 'dark-plus', label: 'Dark Plus' },
-  { id: 'light-modern', label: 'Light Modern' },
-  { id: 'dracula', label: 'Dracula' },
-  SIGNATURE_THEME
-]
 
 // ─── Recently used ─────────────────────────────────────────────────
 const readList = (key) => {
@@ -341,7 +333,7 @@ export function QuickOpen({ initialInput = '', projectRoot, openFiles = [], acti
             placeholder: 'Select a color theme — arrow keys to preview',
             initialKey: original,
             onCancel: () => useAppStore.getState().setActiveTheme(original),
-            items: THEMES.map((theme) => ({
+            items: WORKBENCH_THEMES.map((theme) => ({
               key: theme.id,
               label: theme.label,
               keywords: theme.keywords,

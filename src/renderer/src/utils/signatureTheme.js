@@ -14,7 +14,6 @@ const palette = {
   lilac: '#d1b8d4',
   dim: '#8fa595'
 }
-
 export const signatureMono = "'Compile JetBrains Mono'"
 export const signatureMonoStack = `${signatureMono}, 'JetBrains Mono', monospace`
 
@@ -129,9 +128,4 @@ export const signatureMonaco = {
     'diffEditor.insertedLineBackground': '#a9c49f1c',
     'diffEditor.removedLineBackground': '#eaa59b1d'
   }
-}
-
-export function workbenchMonacoTheme(theme) {
-  if (theme === SIGNATURE_THEME.id) return SIGNATURE_THEME.id
-  return theme === 'light-modern' ? 'vs' : 'vs-dark'
 }

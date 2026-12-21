@@ -289,7 +289,7 @@ export function DockerPanel({ width }) {
                     <div style={{ color: 'var(--text-muted)', fontSize: '10px' }}>
                       {c.Image} • {c.Status}
                     </div>
-                    {c.Ports && <div style={{ color: 'var(--text-muted)', fontSize: '10px', marginTop: '2px' }}>🔌 {c.Ports}</div>}
+                    {c.Ports && <div style={{ color: 'var(--text-muted)', fontSize: '11px', marginTop: '2px' }}>Ports {c.Ports}</div>}
                   </div>
                 )
               })}

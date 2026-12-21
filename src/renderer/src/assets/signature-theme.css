@@ -105,18 +105,6 @@ body.theme-4d453337 {
   background: var(--bg-hover);
 }
 
-.theme-4d453337 .sidebar-empty {
-  align-items: flex-start !important;
-  justify-content: flex-start !important;
-  padding: 16px !important;
-  text-align: start !important;
-}
-
-.theme-4d453337 .sidebar-empty :is(.sidebar-empty-art, .sidebar-empty-description),
-.theme-4d453337 .ide-root:has(.signature-welcome) .sidebar-empty button {
-  display: none !important;
-}
-
 .theme-4d453337 :is(.editor-tab, .editor-breadcrumb, .status-bar) {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -257,7 +245,7 @@ body.theme-4d453337 {
   }
 }
 
-.theme-4d453337 .signature-agent-empty {
+.theme-4d453337 .agent-empty {
   align-items: flex-start;
   justify-content: flex-start;
   padding: 24px 16px;
@@ -265,7 +253,7 @@ body.theme-4d453337 {
   opacity: 1;
 }
 
-.theme-4d453337 .signature-agent-empty h2 {
+.theme-4d453337 .agent-empty h2 {
   width: 100%;
   padding-top: 15px;
   border-top: 1px solid var(--border-base);
@@ -273,7 +261,7 @@ body.theme-4d453337 {
   letter-spacing: -.04em;
 }
 
-.theme-4d453337 .signature-agent-empty p {
+.theme-4d453337 .agent-empty p {
   max-width: 31ch;
 }
 

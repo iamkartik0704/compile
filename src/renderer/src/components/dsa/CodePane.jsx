@@ -2,12 +2,14 @@ import React, { useEffect, useRef, useState } from 'react'
 import Editor from '@monaco-editor/react'
 import { useAppStore } from '../../store/appStore'
 import { SIGNATURE_THEME, signatureMonoStack } from '../../utils/signatureTheme'
+import { workbenchMonacoTheme } from '../../utils/workbenchSyntax'
 
 // Read-only Monaco pane that highlights the CURRENT step's line via a
 // decoration collection. The decoration is refreshed on every activeLine
 // change so the highlight tracks playback frame-by-frame.
 export function CodePane({ code, language, activeLine, onCodeChange, editable }) {
-  const useSignature = useAppStore(state => state.activeTheme === SIGNATURE_THEME.id)
+  const activeTheme = useAppStore(state => state.activeTheme)
+  const useSignature = activeTheme === SIGNATURE_THEME.id
   const editorRef = useRef(null)
   const monacoRef = useRef(null)
   const decorationsRef = useRef(null)
@@ -169,7 +171,7 @@ export function CodePane({ code, language, activeLine, onCodeChange, editable })
         height="100%"
         language={monacoLang}
         value={code}
-        theme={useSignature ? SIGNATURE_THEME.id : 'vs-dark'}
+        theme={workbenchMonacoTheme(activeTheme)}
         onChange={editable ? onCodeChange : undefined}
         onMount={handleMount}
         options={{

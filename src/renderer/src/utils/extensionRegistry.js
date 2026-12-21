@@ -1,5 +1,5 @@
 // Global extension registry
-import { SIGNATURE_THEME } from './signatureTheme'
+import { THEME_EXTENSIONS } from './workbenchThemes'
 
 export const EXTENSIONS = [
   // 1. Core language LSPs, dependencies and debugging
@@ -119,37 +119,7 @@ export const EXTENSIONS = [
     author: 'Community', installed: false, enabled: false 
   },
   
-  // Themes
-  {
-    id: 'theme-compile-dark', name: 'comπle Dark Theme', category: 'theme',
-    description: 'The original comπle editor dark theme.',
-    longDescription: 'The official dark theme of comπle Editor, featuring a dark olive/gray background.',
-    author: 'IDE Core', installed: true, enabled: true,
-  },
-  {
-    id: 'theme-dark-plus', name: 'Dark Plus Theme', category: 'theme',
-    description: 'Default dark theme based on standard IDEs.',
-    longDescription: 'A familiar, high-contrast dark theme that closely matches the default look of popular code editors.',
-    author: 'IDE Core', installed: false, enabled: false,
-  },
-  { 
-    id: 'theme-light-modern', name: 'Light Modern Theme', category: 'theme', 
-    description: 'Clean, modern light theme.', 
-    longDescription: 'A bright, low-contrast modern light theme designed to reduce eye strain.',
-    author: 'IDE Core', installed: true, enabled: false 
-  },
-  { 
-    id: 'theme-dracula', name: 'Dracula Official', category: 'theme', 
-    description: 'Dark theme for many editors, shells, and more.', 
-    longDescription: 'Dracula is a color scheme and UI theme tailored for code editors and terminal emulators.',
-    author: 'Community', installed: true, enabled: false 
-  },
-  {
-    id: `theme-${SIGNATURE_THEME.id}`, name: SIGNATURE_THEME.label, category: 'theme',
-    description: 'Forest-green surfaces, cream text, and amber controls.',
-    longDescription: 'A built-in workbench theme inspired by the Compile website.',
-    author: 'IDE Core', installed: true, enabled: false
-  }
+  ...THEME_EXTENSIONS
 ]
 
 export function getExtensionsByCategory() {

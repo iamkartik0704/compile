@@ -1,45 +1,83 @@
-/* Dark Plus (Default VS Code) */
+body {
+  --bg-main: var(--bg-deep);
+  --bg-card: var(--bg-surface);
+  --bg-primary: var(--bg-deep);
+  --bg-secondary: var(--bg-surface);
+  --bg-dark: var(--bg-active);
+  --bg-light: var(--bg-elevated);
+  --bg-inset: var(--bg-input);
+  --bg-accent: var(--bg-active);
+  --border-light: var(--border-base);
+  --border-hover: color-mix(in srgb, var(--border-base), var(--text-muted) 55%);
+  --border-focus: var(--accent-color);
+  --border-glow: transparent;
+  --text-color: var(--text-primary);
+  --text-main: var(--text-primary);
+  --text-accent: var(--accent-color);
+  --accent-red: var(--accent-rose);
+  --error: var(--accent-rose);
+  --error-color: var(--accent-rose);
+  --gradient-primary: var(--accent-color);
+  --gradient-subtle: none;
+  --shadow-lg: 0 10px 28px rgba(0, 0, 0, .22);
+}
+
+/* Dark Plus */
 body.theme-dark-plus {
   --bg-deep: #1e1e1e;
-  --bg-activity: #333333;
+  --bg-activity: #292929;
   --bg-sidebar: #252526;
   --bg-surface: #1e1e1e;
   --bg-elevated: #2d2d2d;
-  --bg-input: #3c3c3c;
+  --bg-input: #252526;
+  --bg-hover: #303133;
+  --bg-active: #263747;
   --border-base: #3c3c3c;
   --border-subtle: #3c3c3c;
   --text-primary: #cccccc;
-  --text-secondary: #858585;
-  --text-muted: #858585;
+  --text-secondary: #b8b8b8;
+  --text-muted: #a5a5a5;
   --text-bright: #ffffff;
-  --accent-purple: #ebd79e;
-  --accent-blue: #ebd79e;
-  --accent-color: #ebd79e;
+  --accent-purple: #c4a8d7;
+  --accent-blue: #8cc5f4;
+  --accent-color: #8cc5f4;
+  --accent-green: #a7c995;
+  --accent-yellow: #e3c68a;
+  --accent-rose: #f1a19c;
+  --accent-cyan: #9ccfd4;
   --accent-text: #111111;
   --git-modify-color: #ebd79e;
-  --selection-bg: rgba(255, 255, 255, 0.2);
+  --selection-bg: #264f78;
 }
 
 /* Light Modern */
 body.theme-light-modern {
+  color-scheme: light;
   --bg-deep: #ffffff;
-  --bg-activity: #f8f8f8; 
-  --bg-sidebar: #f3f3f3;
+  --bg-activity: #f5f7fa;
+  --bg-sidebar: #f2f4f7;
   --bg-surface: #ffffff;
-  --bg-elevated: #ffffff;
+  --bg-elevated: #edf1f5;
   --bg-input: #ffffff;
-  --border-base: #e5e5e5;
-  --border-subtle: #e5e5e5;
-  --text-primary: #333333;
-  --text-secondary: #767676;
-  --text-muted: #767676;
-  --text-bright: #000000;
-  --accent-purple: #007acc;
-  --accent-blue: #007acc;
-  --accent-color: #007acc;
+  --bg-hover: #e7ecf2;
+  --bg-active: #dceaf5;
+  --border-base: #cbd3dd;
+  --border-subtle: #dce2e9;
+  --text-primary: #252c36;
+  --text-secondary: #485463;
+  --text-muted: #536171;
+  --text-bright: #19212a;
+  --accent-purple: #644399;
+  --accent-blue: #005e9c;
+  --accent-color: #005e9c;
+  --accent-green: #286642;
+  --accent-yellow: #80510e;
+  --accent-rose: #9d3035;
+  --accent-cyan: #12676f;
+  --accent-orange: #924017;
   --accent-text: #ffffff;
-  --git-modify-color: #b59b58; /* slightly darker beige for light theme visibility */
-  --selection-bg: rgba(0, 122, 204, 0.25);
+  --git-modify-color: #80510e;
+  --selection-bg: #dceaf5;
 }
 
 /* Dracula */
@@ -48,39 +86,50 @@ body.theme-dracula {
   --bg-activity: #191a21;
   --bg-sidebar: #21222c;
   --bg-surface: #282a36;
-  --bg-elevated: #44475a;
+  --bg-elevated: #383b4d;
   --bg-input: #21222c;
-  --border-base: #44475a;
-  --border-subtle: #44475a;
+  --bg-hover: #383b4d;
+  --bg-active: #45425d;
+  --border-base: #515571;
+  --border-subtle: #41445a;
   --text-primary: #f8f8f2;
-  --text-secondary: #6272a4;
-  --text-muted: #6272a4;
+  --text-secondary: #d0d1e4;
+  --text-muted: #bdc0d7;
   --text-bright: #ffffff;
   --accent-purple: #bd93f9;
   --accent-blue: #8be9fd;
-  --accent-color: #bd93f9;
+  --accent-color: #c8a7fa;
+  --accent-green: #a0dcaa;
+  --accent-yellow: #f1e1a2;
+  --accent-rose: #f4a6ba;
   --accent-text: #282a36;
   --git-modify-color: #ebd79e;
   --selection-bg: rgba(189, 147, 249, 0.3);
 }
 
-/* comple Dark */
+/* Compile Dark */
 body.theme-compile-dark {
   --bg-deep: #111111;
   --bg-activity: #181818;
-  --bg-sidebar: #151515;
+  --bg-sidebar: #191919;
   --bg-surface: #111111;
   --bg-elevated: #222222;
   --bg-input: #222222;
+  --bg-hover: #262626;
+  --bg-active: #302b22;
   --border-base: #2a2a2a;
   --border-subtle: #2a2a2a;
   --text-primary: #e0e0e0;
-  --text-secondary: #858585;
-  --text-muted: #858585;
+  --text-secondary: #bcbab5;
+  --text-muted: #a7a49c;
   --text-bright: #ffffff;
   --accent-purple: #ebd79e;
   --accent-blue: #ebd79e;
-  --accent-color: #ebd79e;
+  --accent-color: #edd7a1;
+  --accent-green: #aacc9f;
+  --accent-yellow: #edd7a1;
+  --accent-rose: #f0aaa3;
+  --accent-cyan: #9fc3bd;
   --accent-text: #111111;
   --git-modify-color: #ebd79e;
   --selection-bg: rgba(255, 255, 255, 0.2);
