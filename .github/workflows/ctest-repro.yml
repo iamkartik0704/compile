@@ -4,19 +4,25 @@ on:
   push:
     paths:
       - 'cmd/ctest-repro/**'
+      - 'internal/cirepro/**'
       - '.github/actions/ctest-repro/**'
       - '.github/workflows/ctest-repro.yml'
       - 'dev-fixtures/ctest-repro/**'
       - 'dev-fixtures/python-repro/**'
       - 'dev-fixtures/node-repro/**'
+      - 'dev-fixtures/go-repro/**'
+      - 'dev-fixtures/rust-repro/**'
   pull_request:
     paths:
       - 'cmd/ctest-repro/**'
+      - 'internal/cirepro/**'
       - '.github/actions/ctest-repro/**'
       - '.github/workflows/ctest-repro.yml'
       - 'dev-fixtures/ctest-repro/**'
       - 'dev-fixtures/python-repro/**'
       - 'dev-fixtures/node-repro/**'
+      - 'dev-fixtures/go-repro/**'
+      - 'dev-fixtures/rust-repro/**'
   workflow_dispatch:
 
 permissions:
@@ -34,6 +40,8 @@ jobs:
           - { runner: ctest, project: dev-fixtures/ctest-repro }
           - { runner: python, project: dev-fixtures/python-repro }
           - { runner: node, project: dev-fixtures/node-repro }
+          - { runner: go, project: dev-fixtures/go-repro }
+          - { runner: rust, project: dev-fixtures/rust-repro }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,6 +74,8 @@ jobs:
           - { runner: ctest, selection: 'sum.regression+case' }
           - { runner: python, selection: 'test_sum.SumTests.test_regression' }
           - { runner: node, selection: 'sum.test.cjs' }
+          - { runner: go, selection: 'example.org/compile-fixture::TestRegression' }
+          - { runner: rust, selection: 'tests::regression' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,6 +101,8 @@ jobs:
             ctest) sed -i 's/value == 8/value == 7/' dev-fixtures/ctest-repro/sum.cpp ;;
             python) sed -i 's/]), 8,/]), 7,/' dev-fixtures/python-repro/test_sum.py ;;
             node) sed -i 's/equal(total, 8,/equal(total, 7,/' dev-fixtures/node-repro/sum.test.cjs ;;
+            go) sed -i 's/got != 8/got != 7/' dev-fixtures/go-repro/sum_test.go ;;
+            rust) sed -i 's/assert_eq!(got, 8,/assert_eq!(got, 7,/' dev-fixtures/rust-repro/src/lib.rs ;;
           esac
           status=0
           "$RUNNER_TEMP/compile-ctest-repro" replay --bundle output/ci-repro/repro.json \
@@ -106,7 +118,7 @@ jobs:
           export COMPILE_MCP_TEST_BINARY="$RUNNER_TEMP/compile-ctest-repro"
           export COMPILE_MCP_TEST_REPO="$GITHUB_WORKSPACE"
           export COMPILE_MCP_TEST_BUNDLE="$GITHUB_WORKSPACE/output/ci-repro/repro.json"
-          go test ./cmd/ctest-repro -run '^TestAgentReplayProcess$' -v
+          go test ./internal/cirepro -run '^TestAgentReplayProcess$' -v
 
   package:
     name: Test the CLI and package downloads
@@ -121,7 +133,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: go test ./cmd/ctest-repro
+      - run: go test ./internal/cirepro
       - name: Package the CLI
         shell: bash
         env:

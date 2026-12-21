@@ -1,4 +1,4 @@
-package main
+package cirepro
 
 import (
 	"os"
@@ -34,7 +34,7 @@ func testManifest() manifest {
 		Platform: platform,
 		Commit:   strings.Repeat("a", 40),
 		Config:   runConfig{Image: defaultImage, ProjectDir: "src/cpp", BuildType: "Debug"},
-		Failures: []failure{{Name: "sum.regression+case", Detail: "Compiler reported <missing>"}},
+		Failures: []Failure{{Name: "sum.regression+case", Detail: "Compiler reported <missing>"}},
 	}
 }
 

@@ -1,8 +1,8 @@
 name: Compile CI test reproduction
-description: Run CTest, Python unittest, or Node.js tests in a pinned Linux image and upload a replay bundle on failure.
+description: Run CTest, Python unittest, Node.js, Go or Rust tests in a pinned Linux image and upload a replay bundle on failure.
 inputs:
   runner:
-    description: Test runner to use, either ctest, python, or node.
+    description: Test runner to use, ctest, python, node, go or rust.
     default: ctest
   project-dir:
     description: Tracked test project directory relative to the checked-out repository.

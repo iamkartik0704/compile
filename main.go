@@ -42,6 +42,7 @@ func main() {
 	fsSvc := wailsapp.NewFSService(fsHandler, func() *application.App { return app })
 	sandboxSvc := wailsapp.NewSandboxService(fsHandler)
 	aiSvc := wailsapp.NewAIService(keyringStore, func() *application.App { return app })
+	ciReplaySvc := wailsapp.NewCIReplayService(fsHandler.WorkspaceDir, func() *application.App { return app })
 	// lspSvc := wailsapp.NewLSPService(func() *application.App { return app })
 	lspSvc := wailsapp.NewLSPService(keyringStore.ConfigDir(), func() *application.App { return app })
 	toolsSvc := wailsapp.NewToolsService(keyringStore.ConfigDir(), func() *application.App { return app })
@@ -82,6 +83,7 @@ func main() {
 			application.NewService(ptySvc),
 			application.NewService(dapSvc),
 			application.NewService(aiSvc),
+			application.NewService(ciReplaySvc),
 			application.NewService(lspSvc),
 			application.NewService(toolsSvc),
 			application.NewService(keyringSvc),

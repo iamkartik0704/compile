@@ -1,4 +1,4 @@
-package main
+package cirepro
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 )
 
 func TestAgentToolsRespectBundleScope(t *testing.T) {
-	server := newAgentServer(t.TempDir(), testManifest(), false)
+	server := newAgentServer(&Session{repo: t.TempDir(), metadata: testManifest()}, "", false)
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -36,7 +36,7 @@ func TestAgentToolsRespectBundleScope(t *testing.T) {
 		t.Fatalf("unexpected tools: %#v", tools.Tools)
 	}
 	expected := testManifest()
-	result := callAgentTool[bundleInspection](t, ctx, session, "inspect_ci_replay", testSelection{
+	result := callAgentTool[Inspection](t, ctx, session, "inspect_ci_replay", testSelection{
 		Test: expected.Failures[0].Name,
 	})
 	if result.Commit != expected.Commit || result.Runner != "ctest" ||
@@ -80,16 +80,16 @@ func TestAgentReplayProcess(t *testing.T) {
 	defer session.Close()
 
 	selected := metadata.Failures[0].Name
-	list := callAgentTool[bundleInspection](t, ctx, session, "inspect_ci_replay", testSelection{})
+	list := callAgentTool[Inspection](t, ctx, session, "inspect_ci_replay", testSelection{})
 	if list.Runner != metadata.Config.runnerName() || list.Commit != metadata.Commit ||
 		len(list.Failures) != 1 || list.Failures[0].Name != selected || list.Failures[0].Detail != "" {
 		t.Fatalf("unexpected bundle summary: %#v", list)
 	}
-	detail := callAgentTool[bundleInspection](t, ctx, session, "inspect_ci_replay", testSelection{Test: selected})
+	detail := callAgentTool[Inspection](t, ctx, session, "inspect_ci_replay", testSelection{Test: selected})
 	if len(detail.Failures) != 1 || !strings.Contains(detail.Failures[0].Detail, "Expected 8, got 7") {
 		t.Fatalf("unexpected captured diagnostics: %#v", detail)
 	}
-	outcome := callAgentTool[replayOutcome](t, ctx, session, "replay_failed_test", testSelection{Test: selected})
+	outcome := callAgentTool[ReplayOutcome](t, ctx, session, "replay_failed_test", testSelection{Test: selected})
 	if outcome.Status != "reproduced" || outcome.Commit != metadata.Commit || outcome.Test != selected ||
 		!strings.Contains(outcome.Detail, "Expected 8, got 7") {
 		t.Fatalf("unexpected replay outcome: %#v", outcome)

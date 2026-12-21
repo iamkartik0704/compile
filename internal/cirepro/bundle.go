@@ -1,4 +1,4 @@
-package main
+package cirepro
 
 import (
 	"bytes"
@@ -27,6 +27,8 @@ type runConfig struct {
 }
 
 const (
+	goImage     = "golang@sha256:d0734662b38262ef9459e5e277c06ecc8764b0e0fe423832aad928f1be565a65"
+	rustImage   = "rust@sha256:0a933300da219c824fb1c34a4ffef9a6579eaab7ddbf175c3f8db68ddab345c6"
 	pythonImage = "python@sha256:2250ab58be81eeb3fc8bf1aed26c0cf3f3067a82646d2d769e032613e7432d7f"
 	nodeImage   = "node@sha256:1e2a191da7ef812346099744c3eabe9206ad21fdde53e9c2f5d2eaa76aeb60e0"
 )
@@ -40,6 +42,10 @@ func (config runConfig) runnerName() string {
 
 func (config runConfig) defaultImage() string {
 	switch config.runnerName() {
+	case "go":
+		return goImage
+	case "rust":
+		return rustImage
 	case "python":
 		return pythonImage
 	case "node":
@@ -53,6 +59,10 @@ func (config runConfig) defaultImage() string {
 
 func (config runConfig) runnerLabel() string {
 	switch config.runnerName() {
+	case "go":
+		return "Go"
+	case "rust":
+		return "Rust"
 	case "python":
 		return "Python unittest"
 	case "node":
@@ -64,7 +74,7 @@ func (config runConfig) runnerLabel() string {
 
 func (config runConfig) validate() error {
 	if config.defaultImage() == "" {
-		return errors.New("choose ctest, python or node for the test runner")
+		return errors.New("choose ctest, python, node, go or rust for the test runner")
 	}
 	if len(config.Image) > 512 || !pinnedImagePattern.MatchString(config.Image) {
 		return errors.New("use an image reference pinned by a SHA-256 digest")
@@ -92,10 +102,10 @@ type manifest struct {
 	Commit   string    `json:"commit"`
 	Platform string    `json:"platform"`
 	Config   runConfig `json:"config"`
-	Failures []failure `json:"failures"`
+	Failures []Failure `json:"failures"`
 }
 
-type failure struct {
+type Failure struct {
 	Name   string `json:"name"`
 	Detail string `json:"detail,omitempty"`
 }
@@ -107,6 +117,14 @@ func validTestName(name string) bool {
 func (config runConfig) validateSelection(name string) bool {
 	if !validTestName(name) {
 		return false
+	}
+	if config.runnerName() == "go" {
+		pkg, test, ok := strings.Cut(name, "::")
+		return ok && fs.ValidPath(pkg) && pkg != "." && !strings.HasPrefix(pkg, "-") &&
+			!strings.ContainsAny(pkg, " \\@") && test != "" && !strings.ContainsAny(test, "/:")
+	}
+	if config.runnerName() == "rust" {
+		return !strings.HasPrefix(name, "-") && !strings.ContainsAny(name, " \\/")
 	}
 	if config.runnerName() == "node" {
 		return fs.ValidPath(name) && name != "." && !strings.ContainsRune(name, '\\')

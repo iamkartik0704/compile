@@ -1,4 +1,4 @@
-package main
+package cirepro
 
 import (
 	"bytes"
@@ -75,7 +75,7 @@ exit "$status"
 `
 
 type suiteResult struct {
-	failures []failure
+	failures []Failure
 	tests    map[string]bool
 }
 
@@ -107,6 +107,11 @@ func runSuite(ctx context.Context, repo, commit string, config runConfig, select
 	script, adapter := ctestScript, ""
 	selection := selected
 	switch config.runnerName() {
+	case "go":
+		script = goScript
+		selection, adapter = goTarget(selected)
+	case "rust":
+		script = rustScript
 	case "python":
 		script, adapter = pythonScript, pythonAdapter
 	case "node":
@@ -135,7 +140,7 @@ func runSuite(ctx context.Context, repo, commit string, config runConfig, select
 		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = exec.CommandContext(cleanup, "docker", "rm", "--force", name).Run()
-		return suiteResult{}, fmt.Errorf("C++ reproduction stopped: %w", ctx.Err())
+		return suiteResult{}, fmt.Errorf("CI reproduction stopped: %w", ctx.Err())
 	}
 	if stdout.truncated {
 		return suiteResult{}, errors.New("structured test results exceeded 8 MiB")
@@ -144,9 +149,14 @@ func runSuite(ctx context.Context, repo, commit string, config runConfig, select
 		return suiteResult{}, fmt.Errorf("%s could not produce a test result: %v\n%s", config.runnerLabel(), runErr, diagnostic(stderr.data.String()))
 	}
 	var result suiteResult
-	if config.runnerName() == "ctest" {
+	switch config.runnerName() {
+	case "ctest":
 		result, err = parseJUnit(stdout.data.Bytes())
-	} else {
+	case "go":
+		result, err = parseGoResults(stdout.data.Bytes())
+	case "rust":
+		result, err = parseRustResults(stdout.data.Bytes())
+	default:
 		result, err = parseAdapterResults(config, stdout.data.Bytes())
 	}
 	if err != nil {
@@ -182,7 +192,7 @@ func parseAdapterResults(config runConfig, raw []byte) (suiteResult, error) {
 			result.tests[item.Name] = item.Status == "passed"
 		case "failed":
 			result.tests[item.Name] = true
-			result.failures = append(result.failures, failure{Name: item.Name, Detail: summarize(item.Detail)})
+			result.failures = append(result.failures, Failure{Name: item.Name, Detail: summarize(item.Detail)})
 		default:
 			return suiteResult{}, fmt.Errorf("invalid test status for %q", item.Name)
 		}
@@ -242,7 +252,7 @@ func parseJUnit(raw []byte) (suiteResult, error) {
 			if test.Error != nil {
 				parts = append(parts, test.Error.Text)
 			}
-			result.failures = append(result.failures, failure{
+			result.failures = append(result.failures, Failure{
 				Name:   test.Name,
 				Detail: summarize(strings.Join(parts, "\n")),
 			})

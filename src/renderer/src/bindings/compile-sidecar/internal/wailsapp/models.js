@@ -6,6 +6,92 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as cirepro$0 from "../cirepro/models.js";
+
+export class CIReplayAttachment {
+    /**
+     * Creates a new CIReplayAttachment instance.
+     * @param {Partial<CIReplayAttachment>} [$$source = {}] - The source object to create the CIReplayAttachment.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("report" in $$source)) {
+            /**
+             * @member
+             * @type {cirepro$0.Inspection}
+             */
+            this["report"] = (new cirepro$0.Inspection());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CIReplayAttachment instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {CIReplayAttachment}
+     */
+    static createFrom($$source = {}) {
+        const $$createField1_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("report" in $$parsedSource) {
+            $$parsedSource["report"] = $$createField1_0($$parsedSource["report"]);
+        }
+        return new CIReplayAttachment(/** @type {Partial<CIReplayAttachment>} */($$parsedSource));
+    }
+}
+
+export class CIReplayEvidence {
+    /**
+     * Creates a new CIReplayEvidence instance.
+     * @param {Partial<CIReplayEvidence>} [$$source = {}] - The source object to create the CIReplayEvidence.
+     */
+    constructor($$source = {}) {
+        if (!("report" in $$source)) {
+            /**
+             * @member
+             * @type {cirepro$0.Inspection}
+             */
+            this["report"] = (new cirepro$0.Inspection());
+        }
+        if (!("replay" in $$source)) {
+            /**
+             * @member
+             * @type {cirepro$0.ReplayOutcome}
+             */
+            this["replay"] = (new cirepro$0.ReplayOutcome());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CIReplayEvidence instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {CIReplayEvidence}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType0;
+        const $$createField1_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("report" in $$parsedSource) {
+            $$parsedSource["report"] = $$createField0_0($$parsedSource["report"]);
+        }
+        if ("replay" in $$parsedSource) {
+            $$parsedSource["replay"] = $$createField1_0($$parsedSource["replay"]);
+        }
+        return new CIReplayEvidence(/** @type {Partial<CIReplayEvidence>} */($$parsedSource));
+    }
+}
+
 export class ExportChatResult {
     /**
      * Creates a new ExportChatResult instance.
@@ -85,7 +171,7 @@ export class SelectFilesResult {
      * @returns {SelectFilesResult}
      */
     static createFrom($$source = {}) {
-        const $$createField1_0 = $$createType0;
+        const $$createField1_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField1_0($$parsedSource["files"]);
@@ -172,4 +258,6 @@ export class WasmContentResult {
 }
 
 // Private type creation functions
-const $$createType0 = $Create.Array($Create.Any);
+const $$createType0 = cirepro$0.Inspection.createFrom;
+const $$createType1 = cirepro$0.ReplayOutcome.createFrom;
+const $$createType2 = $Create.Array($Create.Any);

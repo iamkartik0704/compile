@@ -7,6 +7,7 @@ import {
   DistributionService,
   DAPService,
   AIService,
+  CIReplayService,
   GitService,
   SandboxService,
   WatcherService,
@@ -640,6 +641,10 @@ export function installWailsApiBridge() {
     // onAiDebuggerStream: noopListener("onAiDebuggerStream"),
     // onPostmanDebuggerStream: noopListener("onPostmanDebuggerStream"),
     // onModelResolved: noopListener("onModelResolved"),
+
+    chooseCIReplay: () => CIReplayService.ChooseBundle(),
+    investigateCIReplay: (id, test, image, includeOutput) =>
+      CIReplayService.Investigate(id, test, image, includeOutput),
 
     // AI Streaming & Dynamic Model Discovery (Live — backed by Go AIService)
     sendAIPrompt: async (prompt, config = {}) => {

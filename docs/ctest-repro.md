@@ -7,6 +7,8 @@ Compile captures failures from GitHub Actions and reruns a selected failure from
 | `ctest` (default) | CMake and CTest using GCC and CMake 3.25 in the default image | The recorded CTest test |
 | `python` | `unittest` discovery from the project directory using Python 3.13 in the default image | The recorded test method, including its subtests |
 | `node` | Built-in `node:test` discovery using Node.js 24 in the default image | The recorded failing test file, including its suites and hooks |
+| `go` | `go test -json -count=1 ./...` in a Go module | The recorded package and top-level test, including its subtests |
+| `rust` | `cargo test --locked --offline --lib` in one Cargo library crate | The exact recorded library unit test |
 
 Existing CTest bundles still work. The executable and action path still use `ctest-repro`.
 
@@ -40,7 +42,7 @@ jobs:
 
 Failures leave the check red and create a **compile-ctest-repro** artifact. Open `report.html` for the selected runner, failure names, commit, and image. Keep `repro.json` for replay. Use `include-output: 'true'` to include bounded diagnostic excerpts. Review excerpts before sharing since the filter masks common credential labels and arbitrary output can still contain sensitive data.
 
-Projects with more dependencies can supply a trusted `image` pinned by digest. Tests run offline, so dependencies and fixtures must be available in the image or checked in. The Node adapter requires Node 24.20 or newer within the Node 24 series for per-file test events. Python uses the standard `unittest` discovery rules. `build-type` applies to CTest. Set a distinct `artifact-name` when a workflow runs multiple matrix entries.
+Projects with more dependencies can supply a trusted `image` pinned by digest. Tests run offline, so dependencies and fixtures must be available in the image or checked in. The Node adapter requires Node 24.20 or newer within the Node 24 series for per-file test events. Python uses the standard `unittest` discovery rules. Go uses the toolchain in the selected image. Rust expects a tracked Cargo lockfile and uses the standard library test harness. `build-type` applies to CTest. Set a distinct `artifact-name` when a workflow runs multiple matrix entries.
 
 ## Rerun on a developer machine
 
@@ -64,6 +66,14 @@ The bundle selects the runner automatically. Use an explicit path to the executa
 - **3** means the selected test passed on replay.
 
 Replay uses committed sources and leaves working-tree edits out of that run. Tests run with no Docker socket, no host project mounts, and no inherited host secrets. Use trusted repositories and images. Projects that need Git submodules, Git LFS assets, private credentials, host devices, or network services need a separate setup. A repeat failure establishes that the selected test or file failed again. It does not establish that the causes match.
+
+## Investigate a CI failure inside Compile
+
+Open the repository in Compile and download its CI replay artifact. Open the AI Agent panel and choose **Attach CI replay**, or choose **AI: Investigate CI Failure** in the command palette. Select the artifact's `repro.json`, choose one recorded failure and send a question. An empty prompt asks the agent to investigate and propose a fix.
+
+The native harness reads the manifest, replays the chosen failure from its recorded commit, and passes the actual outcome to the configured AI provider. Chat displays the replay status independently of the answer. The model can explain the evidence and use Compile's existing review flow to propose edits. A proposed edit requires review before it is applied.
+
+The workspace and bundle fix the scope of the tool. For a custom image, enter the digest you independently trust. Diagnostic excerpts are private by default. Turn on **Share diagnostic excerpts with the AI provider** to give the model the captured and rerun output. Local replay needs Git, Docker and the recorded commit. AI analysis uses your existing model configuration or available chat allowance.
 
 ## Give an AI agent access to a replay
 

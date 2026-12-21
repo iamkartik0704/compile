@@ -83,7 +83,7 @@ For the first public Wails release from this workflow:
 
 ## Reproduce a CI test failure
 
-The reproduction CLI and GitHub Action capture CTest, Python unittest, and Node.js failures into a shareable report. Rerun the failed test in the same pinned Linux container from its recorded commit. [Setup and usage](docs/ctest-repro.md).
+The reproduction CLI and GitHub Action capture CTest, Python unittest, Node.js, Go and Rust test failures into a shareable report. Rerun the failed test in the same pinned Linux container from its recorded commit. Compile’s AI Agent can investigate a failure directly from its manifest. [Setup and usage](docs/ctest-repro.md).
 
 ## Jenkins
 
