@@ -21,10 +21,11 @@
 }
 
 .editor-logo {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  margin-bottom: 24px;
+  display: block;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 12px;
+  color: var(--accent-color);
 }
 
 .editor-empty-actions {

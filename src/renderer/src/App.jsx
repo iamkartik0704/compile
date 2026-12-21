@@ -3880,7 +3880,10 @@ the new code
                       <div className="message-list" style={{ flex: 1, overflowY: 'auto' }}>
                         {messages.length === 0 && (
                           <div className="empty-state agent-empty">
-                            <h2>AI Agent</h2>
+                            <h2>
+                              <span className="agent-brand-mark" aria-hidden="true">π</span>
+                              comπle AI
+                            </h2>
                             <p>Ask about a file or use Workspace task to prepare and test an edit.</p>
                           </div>
                         )}
@@ -4420,16 +4423,16 @@ the new code
                 type="button"
                 className="status-item clickable"
                 aria-pressed={autoCompleteEnabled}
-                aria-label="AI autocomplete"
+                aria-label="πlot Autocomplete"
                 onClick={() => {
                   const newState = !autoCompleteEnabled;
                   localStorage.setItem('editor-inlineSuggest', newState.toString());
                   window.dispatchEvent(new CustomEvent('settings-changed', { detail: { key: 'editor-inlineSuggest', value: newState } }));
                   window.dispatchEvent(new CustomEvent('show-toast', { detail: { message: `AI Autocomplete is now ${newState ? 'ON' : 'OFF'}`, type: 'info' } }));
                 }}
-                title="Toggle AI Autocomplete"
+                title="Toggle πlot Autocomplete"
               >
-                AI autocomplete <span className={autoCompleteEnabled ? 'status-enabled' : undefined}>{autoCompleteEnabled ? 'On' : 'Off'}</span>
+                πlot Autocomplete <span className={autoCompleteEnabled ? 'status-enabled' : undefined}>{autoCompleteEnabled ? 'On' : 'Off'}</span>
               </button>
               <span
                 className="status-item clickable"
