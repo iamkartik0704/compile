@@ -185,60 +185,6 @@
   display: none;
 }
 
-.compact-empty {
-  overflow: auto;
-  align-items: stretch;
-  justify-content: flex-start;
-}
-
-.compact-welcome {
-  width: min(360px, calc(100% - 32px));
-  margin: auto;
-  padding-block: 24px;
-}
-
-.compact-welcome .signature-intro {
-  margin-bottom: 18px;
-}
-
-.compact-welcome h1 {
-  color: var(--text-primary);
-  font-size: 24px;
-  font-weight: 630;
-  letter-spacing: -.03em;
-}
-
-.compact-welcome h1 strong {
-  font-weight: inherit;
-}
-
-.compact-welcome p {
-  margin-top: 4px;
-  color: var(--text-secondary);
-}
-
-.compact-welcome .editor-empty-actions {
-  align-items: stretch;
-  gap: 0;
-  border-top: 1px solid var(--border-base);
-}
-
-.compact-welcome .empty-action-item {
-  width: 100%;
-  margin: 0;
-  gap: 8px;
-  padding: 8px 4px;
-  border: 0;
-  border-bottom: 1px solid var(--border-base);
-  border-radius: 0;
-  text-align: start;
-}
-
-.compact-welcome .empty-action-keys {
-  flex-wrap: wrap;
-  justify-content: end;
-}
-
 .empty-state.agent-empty {
   align-items: flex-start;
   justify-content: flex-start;

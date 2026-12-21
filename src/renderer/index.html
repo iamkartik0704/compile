@@ -31,10 +31,12 @@
             theme = parsed.state.activeTheme;
           }
         }
+        if (theme === '4d453337') theme = '0x43423035';
         if (theme === 'light-modern') bg = '#ffffff';
         else if (theme === 'compile-dark') bg = '#111111';
         else if (theme === 'dark-plus') bg = '#1e1e1e';
         else if (theme === 'dracula') bg = '#282a36';
+        else if (theme === '0x43423035') bg = '#121a17';
         
         document.body.className = 'theme-' + theme;
         document.body.style.backgroundColor = bg;

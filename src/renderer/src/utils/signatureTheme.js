@@ -1,4 +1,4 @@
-export const SIGNATURE_THEME = { id: '4d453337', label: '4D453337' }
+export const SIGNATURE_THEME = { id: '0x43423035', label: '0x43423035' }
 
 const palette = {
   ground: '#121a17',
@@ -14,10 +14,7 @@ const palette = {
   lilac: '#d1b8d4',
   dim: '#8fa595'
 }
-export const signatureMono = "'Compile JetBrains Mono'"
-export const signatureMonoStack = `${signatureMono}, 'JetBrains Mono', monospace`
-
-const prismCode = { color: palette.ink, background: palette.ground, fontFamily: signatureMonoStack }
+const prismCode = { color: palette.ink, background: palette.ground }
 
 export const signaturePrism = {
   'pre[class*="language-"]': prismCode,

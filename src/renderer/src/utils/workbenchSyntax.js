@@ -81,9 +81,15 @@ const draculaPrism = {
   'class-name': { color: '#a3def0' }
 }
 
+const signatureWorkbenchPrism = {
+  ...signaturePrism,
+  'pre[class*="language-"]': { ...vscDarkPlus['pre[class*="language-"]'], ...signaturePrism['pre[class*="language-"]'] },
+  'code[class*="language-"]': { ...vscDarkPlus['code[class*="language-"]'], ...signaturePrism['code[class*="language-"]'] }
+}
+
 export function workbenchPrismTheme(theme) {
   switch (theme) {
-    case SIGNATURE_THEME.id: return signaturePrism
+    case SIGNATURE_THEME.id: return signatureWorkbenchPrism
     case 'light-modern': return vs
     case 'dracula': return draculaPrism
     default: return vscDarkPlus
