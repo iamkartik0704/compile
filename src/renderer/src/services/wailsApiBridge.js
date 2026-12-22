@@ -2,6 +2,7 @@
 // This lets App.jsx and all existing React components run natively in WebView2
 // without rewriting component-level IPC calls during Milestone 4.
 import { Events } from "@wailsio/runtime";
+import { withHostedCredits } from "./aiCredits";
 import {
   FSService,
   DistributionService,
@@ -655,7 +656,7 @@ export function installWailsApiBridge() {
     // AI Streaming & Dynamic Model Discovery (Live — backed by Go AIService)
     sendAIPrompt: async (prompt, config = {}) => {
       try {
-        return await AIService.SendAIPrompt(prompt || "", config || {});
+        return await AIService.SendAIPrompt(prompt || "", await withHostedCredits(config || {}));
       } catch (error) {
         return {
           status: "error",
@@ -666,7 +667,7 @@ export function installWailsApiBridge() {
     },
     sendInlineAiPrompt: async (prompt, config = {}) => {
       try {
-        return await AIService.SendInlineAIPrompt(prompt || "", config || {});
+        return await AIService.SendInlineAIPrompt(prompt || "", await withHostedCredits(config || {}));
       } catch (error) {
         return {
           status: "error",
@@ -677,14 +678,14 @@ export function installWailsApiBridge() {
     },
     getAiCompletion: async (prompt, config = {}) => {
       try {
-        return await AIService.GetAICompletion(prompt || "", config || {});
+        return await AIService.GetAICompletion(prompt || "", await withHostedCredits(config || {}));
       } catch (error) {
         return { success: false, error: String(error) };
       }
     },
     streamAiDebugger: async (prompt, config = {}) => {
       try {
-        return await AIService.StreamAIDebugger(prompt || "", config || {});
+        return await AIService.StreamAIDebugger(prompt || "", await withHostedCredits(config || {}));
       } catch (error) {
         return { success: false, error: String(error) };
       }

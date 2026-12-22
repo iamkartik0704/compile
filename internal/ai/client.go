@@ -40,6 +40,7 @@ type PromptConfig struct {
 	EmitEvent    string        `json:"emitEvent,omitempty"`
 	Images       []string      `json:"images,omitempty"`
 	CustomConfig *CustomConfig `json:"customConfig,omitempty"`
+	Hosted       *HostedConfig `json:"hosted,omitempty"`
 }
 
 type PromptResult struct {
@@ -350,6 +351,9 @@ func (c *Client) ListAllConfiguredModels(ctx context.Context, forceRefresh bool)
 	return c.registry.ListAllConfiguredModels(ctx, forceRefresh)
 }
 func (c *Client) routeToProvider(ctx context.Context, modelID, prompt string, cfg PromptConfig, emit func(string)) (string, error) {
+	if modelID == hostedModel {
+		return modelID, c.callHosted(ctx, prompt, cfg, emit)
+	}
 	entry, ok := c.registry.Resolve(modelID, cfg.Provider, cfg.CustomConfig)
 	if !ok {
 		return modelID, fmt.Errorf("unknown model: %s", modelID)

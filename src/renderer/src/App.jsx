@@ -15,6 +15,8 @@ import { CodebaseVisualizer } from './components/CodebaseVisualizer'
 import { DSAExplainer } from './components/DSAExplainer'
 import { CIReplayAttachment, CIReplayTrace } from './components/CIReplayAttachment'
 import { WorkspaceTaskOptions, WorkspaceTaskReview } from './components/WorkspaceTask'
+import { AICreditBalance } from './components/AICreditBalance'
+import { creditsEnabled, HOSTED_MODEL, withHostedCredits } from './services/aiCredits'
 import { GitTimeline } from './components/GitTimeline'
 import { ActivityBar } from './components/ActivityBar'
 import { QuickOpen, buildMenuCommands, recordRecentFile } from './components/QuickOpen'
@@ -179,6 +181,7 @@ function detectProviderFromKey(key) {
 // MODEL REGISTRY — Categorized by capability tier
 // ============================================================
 const MODEL_GROUPS = [
+  ...(creditsEnabled ? [{ label: 'Compile', models: [{ id: HOSTED_MODEL, name: 'Compile AI (credits)' }] }] : []),
   {
     label: 'Auto',
     models: [
@@ -1957,11 +1960,13 @@ the new code
           ...previous, [id]: { ...previous[id], steps: [...previous[id].steps, step] }
         }))
       })
+      const requestConfig = await withHostedCredits(config)
+      if (job.cancelled) throw new Error('Workspace task cancelled.')
       job.call = window.api.runWorkspaceTask(id, workspace, {
         task: question,
         runner: workspaceTaskOptions.runner,
         projectDir: workspaceTaskOptions.projectDir.trim()
-      }, config)
+      }, requestConfig)
       const result = await job.call
       if (job.cancelled) throw new Error('Workspace task cancelled.')
       setWorkspaceTasks(previous => ({ ...previous, [id]: { ...result, workspace, running: false } }))
@@ -2183,8 +2188,8 @@ CRITICAL RULE: If the file is empty, or you are creating a new file from scratch
           } : undefined
         })
 
-        if (res?.status === 'error' && replayAttachment) {
-          throw new Error(res.error || 'The AI provider could not analyze the replay.')
+        if (res?.status === 'error' && (replayAttachment || selectedModel === HOSTED_MODEL)) {
+          throw new Error(res.error || 'The AI provider could not complete the request.')
         }
 
         // Stream is now fully finished
@@ -2230,7 +2235,7 @@ CRITICAL RULE: If the file is empty, or you are creating a new file from scratch
         if (streamingSessionIdRef.current) {
           updateChatMessages(streamingSessionIdRef.current, (prev) => [
             ...(prev || []).slice(0, -1),
-            { role: 'assistant', content: replayAttachment ? (err.message || String(err)) : `// Error: ${err.message}`, ciTrace: replayTrace }
+            { role: 'assistant', content: replayAttachment || selectedModel === HOSTED_MODEL ? (err.message || String(err)) : `// Error: ${err.message}`, ciTrace: replayTrace }
           ])
         }
         setIsStreaming(false)
@@ -4126,6 +4131,7 @@ the new code
                       {/* ── Input Bar (Composer) ── */}
                       <div className="input-bar">
                         <div className="ag-composer">
+                          {selectedModel === HOSTED_MODEL && <AICreditBalance busy={isStreaming} />}
                           {workspaceTaskMode && (
                             <WorkspaceTaskOptions value={workspaceTaskOptions} onChange={setWorkspaceTaskOptions}
                               disabled={isStreaming} onClose={() => setWorkspaceTaskMode(false)} />

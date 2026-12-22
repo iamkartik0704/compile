@@ -2,6 +2,8 @@
 
 comπle is a Wails v3 desktop IDE with a Go backend and a React/Monaco editor. This branch builds native Windows and macOS apps, plus Linux desktop packages and a containerized desktop.
 
+To pilot account-based hosted AI usage, see [AI token credits](docs/ai-credits.md).
+
 ## Build from source
 
 Install Git, the Go version in [go.mod](go.mod), and the Node.js version in the [build workflow](.github/workflows/build.yml). Build the frontend before calling Go because the executable embeds `dist-wails`.

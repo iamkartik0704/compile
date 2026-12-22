@@ -1,0 +1,137 @@
+import { createHandler } from "./index.ts";
+
+function equal(actual: unknown, expected: unknown) {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(
+      `Expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+    );
+  }
+}
+
+const user = "10000000-0000-0000-0000-000000000000";
+
+function fixture(
+  options: { balance?: number; output?: number; reply?: Response } = {},
+) {
+  const calls: { path: string; data: Record<string, unknown> }[] = [];
+  const env: Record<string, string> = {
+    SUPABASE_URL: "https://project.supabase.co",
+    SUPABASE_SERVICE_ROLE_KEY: "service-role-test",
+    OPENAI_API_KEY: "provider-test",
+    COMPILE_CREDIT_MODEL: "configured-model",
+  };
+  const fetchMock: typeof fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    const headers = new Headers(init?.headers);
+    const data = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+    calls.push({ path, data });
+
+    switch (path) {
+      case "/auth/v1/user":
+        return headers.get("Authorization") === "Bearer valid-session"
+          ? Response.json({ id: user })
+          : new Response(null, { status: 401 });
+      case "/rest/v1/rpc/compile_credit_balance":
+        return Response.json(options.balance ?? 5000);
+      case "/rest/v1/rpc/compile_credit_reserve":
+        return Response.json(options.output ?? 100);
+      case "/rest/v1/rpc/compile_credit_settle":
+        return Response.json(true);
+      case "/v1/responses/input_tokens":
+        return Response.json({ input_tokens: 38 });
+      case "/v1/responses":
+        return options.reply ?? Response.json({
+          usage: { total_tokens: 47 },
+          output: [{
+            type: "message",
+            content: [{ type: "output_text", text: "Hello" }],
+          }],
+        });
+      default:
+        throw new Error("Unexpected endpoint: " + path);
+    }
+  };
+
+  const handler = createHandler((name) => env[name], fetchMock);
+  const invoke = (body: object, token = "valid-session") =>
+    handler(
+      new Request("http://localhost/functions/v1/ai-credits", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+        body: JSON.stringify(body),
+      }),
+    );
+  return { invoke, calls };
+}
+
+Deno.test("metering uses the authenticated account and server-side model", async () => {
+  const { invoke, calls } = fixture();
+  const result = await invoke({
+    action: "generate",
+    prompt: "hi",
+    user: "another-user",
+    model: "expensive",
+  });
+  equal(result.status, 200);
+  equal(await result.json(), { text: "Hello", charged: 47 });
+  equal(calls.map((call) => call.path), [
+    "/auth/v1/user",
+    "/rest/v1/rpc/compile_credit_balance",
+    "/v1/responses/input_tokens",
+    "/rest/v1/rpc/compile_credit_reserve",
+    "/v1/responses",
+    "/rest/v1/rpc/compile_credit_settle",
+  ]);
+  equal(calls[3].data.p_user, user);
+  equal(calls[3].data.p_input, 38);
+  equal(calls[4].data, {
+    model: "configured-model",
+    input: "hi",
+    truncation: "disabled",
+    store: false,
+    max_output_tokens: 100,
+  });
+  equal(calls[5].data, {
+    p_user: user,
+    p_request: calls[3].data.p_request,
+    p_used: 47,
+  });
+});
+
+Deno.test("invalid sessions and depleted balances never reach inference", async () => {
+  const { invoke, calls } = fixture({ balance: 0 });
+  equal(
+    (await invoke({ action: "generate", prompt: "hi" }, "invalid")).status,
+    401,
+  );
+  equal(calls.length, 1);
+  equal((await invoke({ action: "generate", prompt: "hi" })).status, 402);
+  equal(calls.length, 3);
+});
+
+Deno.test("reserve denial and rejected generation do not charge", async () => {
+  for (const [output, status] of [[0, 402], [-1, 429]]) {
+    const { invoke, calls } = fixture({ output });
+    equal((await invoke({ action: "generate", prompt: "hi" })).status, status);
+    equal(calls.length, 4);
+  }
+  const { invoke, calls } = fixture({
+    reply: new Response(null, { status: 429 }),
+  });
+  equal((await invoke({ action: "generate", prompt: "hi" })).status, 502);
+  equal(calls.at(-1)?.data.p_used, 0);
+});
+
+Deno.test("balance is scoped and long prompts are rejected before provider calls", async () => {
+  const { invoke, calls } = fixture();
+  equal(await (await invoke({ action: "balance", user: "foreign" })).json(), {
+    available: 5000,
+  });
+  equal(calls[1].data, { p_user: user });
+  equal(
+    (await invoke({ action: "generate", prompt: "x".repeat(512 * 1024) }))
+      .status,
+    413,
+  );
+  equal(calls.length, 3);
+});
