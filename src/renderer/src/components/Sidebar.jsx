@@ -730,9 +730,15 @@ export const Sidebar = ({
       <div className="sidebar-header">
         <h2>EXPLORER</h2>
       </div>
-
-
-
+      {projectRoot && (
+        <div className="sidebar-header-actions" role="group" aria-label="Explorer actions" onClick={event => event.stopPropagation()}>
+          <button type="button" className="icon-btn" onClick={() => setShowVisualizer?.(true)} title="Visualize Codebase" aria-label="Visualize Codebase"><Database size={16} /></button>
+          <button type="button" className="icon-btn" onClick={() => handleCreateNew('file')} title="New File" aria-label="New File"><FilePlus size={16} /></button>
+          <button type="button" className="icon-btn" onClick={() => handleCreateNew('folder')} title="New Folder" aria-label="New Folder"><FolderPlus size={16} /></button>
+          <button type="button" className="icon-btn" onClick={handleRefresh} title="Refresh Explorer" aria-label="Refresh Explorer"><RefreshCw size={16} /></button>
+          <button type="button" className="icon-btn" onClick={handleCollapseAll} title="Collapse Folders in Explorer" aria-label="Collapse Folders in Explorer"><Minimize2 size={16} /></button>
+        </div>
+      )}
       <div className="sidebar-content">
         {projectRoot ? (
           <div className="file-tree" onClick={e => e.stopPropagation()} onContextMenu={(e) => { e.preventDefault(); handleContextMenu(e, { path: projectRoot, isDirectory: true, name: rootName }) }}>
@@ -743,25 +749,7 @@ export const Sidebar = ({
               <div className="root-label-left">
                 {isRootOpen ? <ChevronDown size={16} className="chevron" /> : <ChevronRight size={16} className="chevron" />}
                 {isRootOpen ? <FolderOpen size={18} className="icon-folder" /> : <Folder size={18} className="icon-folder" />}
-                <span className="root-name">{rootName}</span>
-              </div>
-
-              <div className="sidebar-header-actions">
-                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); setShowVisualizer && setShowVisualizer(true) }} title="Visualize Codebase">
-                  <Database size={16} />
-                </button>
-                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); handleCreateNew('file') }} title="New File">
-                  <FilePlus size={16} />
-                </button>
-                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); handleCreateNew('folder') }} title="New Folder">
-                  <FolderPlus size={16} />
-                </button>
-                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); handleRefresh() }} title="Refresh Explorer">
-                  <RefreshCw size={16} />
-                </button>
-                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); handleCollapseAll() }} title="Collapse Folders in Explorer">
-                  <Minimize2 size={16} />
-                </button>
+                <span className="root-name" title={rootName}>{rootName}</span>
               </div>
             </div>
 

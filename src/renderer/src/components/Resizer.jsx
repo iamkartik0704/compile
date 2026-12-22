@@ -16,12 +16,15 @@ export const Resizer = ({ orientation = 'vertical', onResize }) => {
       onResize(e.clientX, e.clientY)
     }
 
-    const handleMouseUp = () => {
-      setIsResizing(false)
+    const stopResizing = () => setIsResizing(false)
+    const handleVisibilityChange = () => {
+      if (document.hidden) stopResizing()
     }
 
     document.addEventListener('mousemove', handleMouseMove)
-    document.addEventListener('mouseup', handleMouseUp)
+    document.addEventListener('mouseup', stopResizing)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('blur', stopResizing)
     
     // Add a class to body to keep the cursor consistent while dragging and prevent selection
     document.body.classList.add(orientation === 'vertical' ? 'resizing-col' : 'resizing-row')
@@ -30,7 +33,9 @@ export const Resizer = ({ orientation = 'vertical', onResize }) => {
 
     return () => {
       document.removeEventListener('mousemove', handleMouseMove)
-      document.removeEventListener('mouseup', handleMouseUp)
+      document.removeEventListener('mouseup', stopResizing)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('blur', stopResizing)
       document.body.classList.remove(orientation === 'vertical' ? 'resizing-col' : 'resizing-row')
       document.body.style.userSelect = originalUserSelect
     }

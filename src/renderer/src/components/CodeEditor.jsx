@@ -3,7 +3,7 @@ import Editor, { loader, DiffEditor, useMonaco } from '@monaco-editor/react'
 import * as monaco from 'monaco-editor'
 import { emmetHTML, emmetCSS, emmetJSX } from 'emmet-monaco-es'
 import { applyDiff } from '../diffUtils'
-import { X, Save, Circle, ChevronRight, AlertTriangle, Info, CheckCircle, Loader2, Code2, Play } from 'lucide-react'
+import { X, Save, Circle, AlertTriangle, Info, CheckCircle, Loader2, Code2, Play } from 'lucide-react'
 import { ContextInspector } from './ContextInspector'
 import { GitGraph } from './GitGraph'
 import { PostmanView } from './PostmanView'
@@ -2534,17 +2534,20 @@ export const CodeEditor = ({
         </div>
 
         {/* Run & Optimizer Button Container pinned to the right */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0 12px', flexShrink: 0 }}>
+        <div className="editor-tab-actions">
           {activeFile && !activeFile.match(/\.(md|txt|csv|json)$/i) && (
             <button
+              type="button"
               className="action-btn compress-context-btn"
+              aria-label="Compress Context"
+              title="Compress Context"
               onClick={(e) => {
                 e.stopPropagation()
                 setShowContextInspector(true)
               }}
               style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--bg-elevated)', color: 'var(--accent-color)', padding: '4px 12px', border: '1px solid var(--border-base)', borderRadius: '4px', cursor: 'pointer', fontWeight: 500, fontSize: '0.85rem' }}
             >
-              Compress Context
+              <span><span className="compress-context-label">Compress </span>Context</span>
             </button>
           )}
           {activeFile && activeFile.endsWith('.md') && (
@@ -2733,19 +2736,23 @@ export const CodeEditor = ({
       )}
 
       {activeFile && !activeFile.startsWith('settings:') && !activeFile.startsWith('postman:') && !activeFile.startsWith('ext:') && !activeFile.startsWith('git-graph:') && (() => {
-        const relPath = projectRoot && activeFile.startsWith(projectRoot)
-          ? activeFile.substring(projectRoot.length).replace(/^[\\/]/, '')
-          : activeFile
-        const parts = relPath.split(/[\\/]/).filter(Boolean)
+        const filePath = activeFile.replaceAll('\\', '/')
+        const rootPrefix = projectRoot ? projectRoot.replaceAll('\\', '/').replace(/\/+$/, '') + '/' : ''
+        const windowsPath = /^(?:[a-z]:\/|\/\/)/i.test(filePath)
+        const compare = (path) => windowsPath ? path.toLowerCase() : path
+        const relativePath = rootPrefix && compare(filePath).startsWith(compare(rootPrefix))
+          ? filePath.slice(rootPrefix.length)
+          : filePath
+        const parts = relativePath.split('/').filter(Boolean)
+        const fileName = parts.pop()
         return (
-          <div className="editor-breadcrumb" style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <div>
-              {parts.map((part, i) => (
-                <span key={i} className="breadcrumb-segment">
-                  {i > 0 && <ChevronRight size={12} className="breadcrumb-sep" />}
-                  <span className={i === parts.length - 1 ? 'breadcrumb-current' : 'breadcrumb-part'}>{part}</span>
-                </span>
-              ))}
+          <div className="editor-breadcrumb">
+            <div className="breadcrumb-path" title={activeFile}>
+              {parts.length > 0 && <>
+                <span className="breadcrumb-part">{parts.join(' › ')}</span>
+                <span className="breadcrumb-sep" aria-hidden="true">›</span>
+              </>}
+              <span className="breadcrumb-current">{fileName}</span>
             </div>
             {activeFile.endsWith('.toad') && isToadCodeEnabled && (
               <button 

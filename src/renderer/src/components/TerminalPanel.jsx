@@ -48,7 +48,7 @@ export const TerminalPanel = forwardRef(({ height, cwd, onFixWithAi, hideHeader 
   // xterm throws ("reading 'dimensions'") if fit() runs while the panel is hidden or mid-teardown.
   const safeFit = () => {
     const host = terminalRef.current
-    if (!fitAddon.current || !terminalInstance.current || !host || host.offsetParent === null || host.clientWidth === 0) return
+    if (!fitAddon.current || !terminalInstance.current || !host || host.offsetParent === null || host.clientWidth === 0 || host.clientHeight === 0) return
     try {
       fitAddon.current.fit()
     } catch (err) {
@@ -174,12 +174,17 @@ export const TerminalPanel = forwardRef(({ height, cwd, onFixWithAi, hideHeader 
       })
     })
 
-    const handleWindowResize = () => safeFit()
-    window.addEventListener('resize', handleWindowResize)
+    let fitFrame
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(fitFrame)
+      fitFrame = requestAnimationFrame(safeFit)
+    })
+    observer.observe(terminalRef.current)
 
     return () => {
       mounted = false
-      window.removeEventListener('resize', handleWindowResize)
+      observer.disconnect()
+      cancelAnimationFrame(fitFrame)
       if (terminalId.current !== null) {
         window.api.killTerminal(terminalId.current)
       }
