@@ -2,7 +2,7 @@
 
 1. Open a Git worktree at its root. Save any editor buffers the task should see.
 2. Open **AI Agent** and select **Workspace task** in the composer. Choose your configured AI model.
-3. Choose a test runner and, for a nested project, enter its directory relative to the worktree. Leave the directory empty to use the repository root. **Auto-detect** selects a runner when the directory has one matching project type. Pick the runner explicitly in a mixed-language project.
+3. Expand the **Workspace task** row above the prompt to choose a test runner and, for a nested project, enter its directory relative to the worktree. Leave the directory empty to use the repository root. **Auto-detect** selects a runner when the directory has one matching project type. Pick the runner explicitly in a mixed-language project.
 4. Describe the task. The activity log shows when Compile searches, reads, stages edits, and launches tests. The stop button cancels the provider call and any active test container.
 5. Read the verification result and open each proposed diff. **Apply edit** writes that file after checking its original content against the snapshot. **Reject** discards the proposal for that file. Review results and proposed diffs are held in the current app session.
 
@@ -12,7 +12,7 @@
 | --- | --- |
 | C/C++ | CMake configure and build in Debug mode, followed by CTest |
 | Go | `go test -json -count=1 ./...` |
-| Node.js | Node's built-in test runner on supported test files |
+| Node.js | Node's built-in test runner on supported test files. Results count files. |
 | Python | Standard-library `unittest` discovery |
 | Rust | Cargo library tests using the existing lockfile and offline dependencies |
 

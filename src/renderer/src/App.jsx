@@ -3906,15 +3906,13 @@ the new code
                               <div className="message-content">
                                 <CIReplayTrace trace={msg.ciTrace} />
                                 {msg.workspaceTaskId ? (
-                                  <>
-                                    {msg.content && <p className="workspace-task-summary">{msg.content}</p>}
-                                    <WorkspaceTaskReview
-                                      task={workspaceTasks[msg.workspaceTaskId]}
-                                      canApply={workspaceTasks[msg.workspaceTaskId]?.workspace === projectRoot}
-                                      onApply={edit => reviewWorkspaceEdit(msg.workspaceTaskId, edit, true)}
-                                      onReject={edit => reviewWorkspaceEdit(msg.workspaceTaskId, edit, false)}
-                                    />
-                                  </>
+                                  <WorkspaceTaskReview
+                                    task={workspaceTasks[msg.workspaceTaskId]}
+                                    summary={msg.content}
+                                    canApply={workspaceTasks[msg.workspaceTaskId]?.workspace === projectRoot}
+                                    onApply={edit => reviewWorkspaceEdit(msg.workspaceTaskId, edit, true)}
+                                    onReject={edit => reviewWorkspaceEdit(msg.workspaceTaskId, edit, false)}
+                                  />
                                 ) : msg.role === 'assistant' ? (
                                   <>
                                     {renderMessageParts(msg.content + (isStreaming && i === messages.length - 1 ? ' ▌' : ''), msg).map((part, idx) => (
