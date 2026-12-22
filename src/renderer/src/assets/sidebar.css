@@ -7,7 +7,6 @@
   height: 100%;
   overflow: hidden;
   flex-shrink: 0;
-  transition: width 0.2s ease;
 }
 
 .sidebar-header {
@@ -19,13 +18,16 @@
 }
 
 .sidebar-header-actions {
-  display: none;
-  gap: 0.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px 8px;
   flex-shrink: 0;
 }
 
-.project-root-label:hover .sidebar-header-actions {
-  display: flex;
+.sidebar-header-actions .icon-btn {
+  flex: 0 0 24px;
+  height: 24px;
 }
 
 .icon-btn {

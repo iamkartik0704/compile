@@ -5,6 +5,7 @@
 
 .global-title-bar {
   gap: 8px;
+  padding-inline: clamp(8px, 1vw, 16px);
 }
 
 .workbench-title-left,
@@ -18,7 +19,7 @@
 }
 
 .workbench-title-left {
-  flex: 1 0 auto;
+  flex: 0 0 auto;
   gap: 14px;
 }
 
@@ -39,7 +40,7 @@
 }
 
 .workbench-title-right {
-  flex: 1 0 auto;
+  flex: 0 0 auto;
   justify-content: flex-end;
   gap: 8px;
 }
@@ -104,6 +105,49 @@
   .status-bar .status-model {
     display: none;
   }
+}
+
+@media (max-width: 950px) {
+  .workbench-title-center {
+    flex: 1 0 28px;
+  }
+
+  .global-title-bar .command-center {
+    width: 28px;
+    padding-inline: 0;
+  }
+
+  .global-title-bar :is(.command-center-label, .command-center-keys) {
+    display: none;
+  }
+}
+
+.workbench-sidebar-region {
+  display: flex;
+  flex-shrink: 0;
+  height: 100%;
+  border-inline-end: 1px solid var(--border-base);
+}
+
+.workbench-sidebar-region > :not(.resizer-vertical) {
+  max-width: clamp(150px, 29vw, 600px);
+}
+
+.content-split > .right-pane {
+  max-width: min(44vw, max(200px, calc(100% - 15rem)));
+}
+
+.chat-header > .model-selector-wrapper {
+  min-width: 0;
+}
+
+.chat-header > button {
+  flex-shrink: 0;
+}
+
+.editor-pane > .bottom-panel {
+  flex-shrink: 0;
+  max-height: 56%;
 }
 
 .workbench-action {

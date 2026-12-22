@@ -1318,6 +1318,7 @@ the new code
   }
 
   const [sidebarWidth, setSidebarWidth] = useState(260)
+  const sidebarRegionRef = useRef(null)
   const { activePanel, setActivePanel, activeTheme, extensions, autoSave, setAutoSave } = useAppStore()
   const prismTheme = workbenchPrismTheme(activeTheme)
   const isLiveServerEnabled = extensions?.find(e => e.id === 'ext-prod-liveserver')?.enabled
@@ -2887,7 +2888,7 @@ the new code
   return (
     <div className="ide-root" style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', background: 'var(--bg-deep)', color: 'var(--text-primary)' }}>
       {/* ── Global Header ── */}
-      <header className="global-title-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', height: '40px', background: 'var(--bg-activity)', borderBottom: '1px solid var(--border-base)', flexShrink: 0, userSelect: 'none', WebkitAppRegion: 'drag' , '--wails-draggable': 'drag'}}>
+      <header className="global-title-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: '40px', background: 'var(--bg-activity)', borderBottom: '1px solid var(--border-base)', flexShrink: 0, userSelect: 'none', WebkitAppRegion: 'drag' , '--wails-draggable': 'drag'}}>
 
         {/* Left Section */}
         <div className="workbench-title-left" style={{ WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag', paddingLeft: navigator.userAgent.toLowerCase().includes('mac') ? '72px' : '0' }}>
@@ -3243,6 +3244,7 @@ the new code
           <button
             type="button"
             className="command-center"
+            aria-label="Search files and commands"
             title={`Search files and commands (${formatShortcutById('nav.goToFile', 'Ctrl+P')})`}
             onClick={() => setQuickOpen({ input: '' })}
           >
@@ -3327,7 +3329,7 @@ the new code
         />
 
         {/* ── Sidebar (File Explorer / Extensions / Search / Source Control) ── */}
-        <div style={{ display: 'flex', height: '100%', borderRight: '1px solid var(--border-base)' }}>
+        <div className="workbench-sidebar-region" ref={sidebarRegionRef}>
           {activePanel === 'auth' && (
             <AuthPanel width={sidebarWidth} />
           )}
@@ -3504,7 +3506,10 @@ the new code
           {activePanel && (
             <Resizer
               orientation="vertical"
-              onResize={(x) => setSidebarWidth(Math.max(150, Math.min(x - 48, 600)))}
+              onResize={(x) => {
+                const left = sidebarRegionRef.current?.getBoundingClientRect().left ?? 0
+                setSidebarWidth(Math.max(150, Math.min(x - left, 600)))
+              }}
             />
           )}
         </div>
@@ -3711,7 +3716,7 @@ the new code
                       const isVisible = bottomTab === 'terminal' && activeTerminalId === term.id
                       return (
                         <div key={term.id} style={{ position: 'absolute', inset: 0, opacity: isVisible ? 1 : 0, pointerEvents: isVisible ? 'auto' : 'none', zIndex: isVisible ? 1 : 0 }}>
-                          <TerminalPanel ref={el => terminalPanelRefs.current[term.id] = el} height={terminalHeight - 36} cwd={projectRoot} hideHeader={true} />
+                          <TerminalPanel ref={el => terminalPanelRefs.current[term.id] = el} cwd={projectRoot} hideHeader={true} />
                         </div>
                       )
                     })}

@@ -5,7 +5,27 @@
   min-height: 0;
   height: 100%;
   width: 100%;
+  container: editor / inline-size;
   background: var(--bg-deep); /* Uses theme background */
+}
+
+.editor-tab-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 12px;
+  flex-shrink: 0;
+}
+
+@container editor (max-width: 350px) {
+  .editor-tab-actions {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+
+  .compress-context-label {
+    display: none;
+  }
 }
 
 .editor-empty {
@@ -182,20 +202,43 @@
   color: var(--accent-color);
 }
 
-/* File Path Breadcrumb (under editor tabs) */
+/* File path breadcrumb */
 .editor-breadcrumb {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .5rem;
+  min-height: 28px;
   padding: 6px 16px;
   background: var(--bg-deep);
   border-bottom: 1px solid var(--border-base);
-  font-size: 0.78rem;
   color: var(--text-muted);
-  min-height: 28px;
+  font-size: 0.78rem;
   user-select: none;
 }
 
+.breadcrumb-path {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
+.breadcrumb-path :is(.breadcrumb-part, .breadcrumb-current) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breadcrumb-path .breadcrumb-current {
+  flex: 0 1 auto;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.breadcrumb-part { flex: 0 3 auto; }
+.breadcrumb-sep, .editor-breadcrumb > button { flex-shrink: 0; }
 .git-lens-ghost-text {
   color: var(--text-muted) !important;
   font-style: italic !important;
@@ -226,32 +269,6 @@
   margin-left: 4px;
   margin-top: 4px;
   cursor: pointer;
-}
-
-.breadcrumb-segment {
-  display: inline-flex;
-  align-items: center;
-}
-
-.breadcrumb-sep {
-  margin: 0 4px;
-  color: var(--text-muted);
-  opacity: 0.6;
-  flex-shrink: 0;
-}
-
-.breadcrumb-part {
-  color: var(--text-muted);
-  transition: color 0.15s ease;
-}
-
-.breadcrumb-part:hover {
-  color: var(--text-primary);
-}
-
-.breadcrumb-current {
-  color: var(--text-primary);
-  font-weight: 500;
 }
 
 .editor-body {
@@ -376,20 +393,6 @@
   color: var(--accent-color);
 }
 
-/* File Path Breadcrumb (under editor tabs) */
-.editor-breadcrumb {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  padding: 6px 16px;
-  background: var(--bg-deep);
-  border-bottom: 1px solid var(--border-base);
-  font-size: 0.78rem;
-  color: var(--text-muted);
-  min-height: 28px;
-  user-select: none;
-}
-
 .git-lens-ghost-text {
   color: var(--text-muted) !important;
   font-style: italic !important;
@@ -420,32 +423,6 @@
   margin-left: 4px;
   margin-top: 4px;
   cursor: pointer;
-}
-
-.breadcrumb-segment {
-  display: inline-flex;
-  align-items: center;
-}
-
-.breadcrumb-sep {
-  margin: 0 4px;
-  color: var(--text-muted);
-  opacity: 0.6;
-  flex-shrink: 0;
-}
-
-.breadcrumb-part {
-  color: var(--text-muted);
-  transition: color 0.15s ease;
-}
-
-.breadcrumb-part:hover {
-  color: var(--text-primary);
-}
-
-.breadcrumb-current {
-  color: var(--text-primary);
-  font-weight: 500;
 }
 
 .editor-body {
