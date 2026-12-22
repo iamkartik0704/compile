@@ -1,0 +1,211 @@
+import { createHandler } from "./index.ts";
+
+const order = "eaf33d39-f43e-41d1-a804-5ff452817c34";
+const user = "10000000-0000-0000-0000-000000000000";
+const link = "plink_Pack";
+const payment = "pay_Pack";
+const url = "https://rzp.io/rzp/sample";
+const paid = {
+  id: link,
+  reference_id: order,
+  status: "paid",
+  currency: "INR",
+  amount: 14900,
+  amount_paid: 14900,
+  accept_partial: false,
+  payments: [{ payment_id: payment, status: "captured", amount: 14900 }],
+};
+function equal(actual: unknown, expected: unknown) {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(
+      `Expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+    );
+  }
+}
+
+function fixture({
+  mode = "test",
+  allowLive,
+  proof = paid,
+  shortURL = url,
+  fulfillment = "test_paid",
+}: {
+  mode?: string;
+  allowLive?: string;
+  proof?: typeof paid;
+  shortURL?: string;
+  fulfillment?: string;
+} = {}) {
+  const calls: { path: string; data: Record<string, unknown> }[] = [];
+  const env: Record<string, string | undefined> = {
+    SUPABASE_URL: "https://project.supabase.co",
+    SUPABASE_SERVICE_ROLE_KEY: "server-test",
+    COMPILE_RAZORPAY_MODE: mode,
+    COMPILE_RAZORPAY_ALLOW_LIVE: allowLive,
+    RAZORPAY_KEY_ID: `rzp_${mode}_fake`,
+    RAZORPAY_KEY_SECRET: "key-secret",
+    RAZORPAY_WEBHOOK_SECRET: "webhook-secret",
+  };
+  const fetchMock: typeof fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    const data = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+    const headers = new Headers(init?.headers);
+    calls.push({ path, data });
+    if (path.includes("/payment_links")) {
+      equal(
+        headers.get("authorization"),
+        "Basic " + btoa(`rzp_${mode}_fake:key-secret`),
+      );
+    }
+    switch (path) {
+      case "/auth/v1/user":
+        return Response.json({ id: user });
+      case "/rest/v1/rpc/compile_credit_shop":
+        return Response.json({ packs: [], orders: [] });
+      case "/rest/v1/rpc/compile_credit_start_checkout":
+        return Response.json({
+          status: "create",
+          id: order,
+          amount: 14900,
+          tokens: 100000,
+          expires: 1819000000,
+        });
+      case "/v1/payment_links":
+        return Response.json({
+          ...paid,
+          status: "created",
+          short_url: shortURL,
+        });
+      case "/v1/payment_links/" + link:
+        return Response.json(proof);
+      case "/rest/v1/rpc/compile_credit_bind_checkout":
+        return Response.json(true);
+      case "/rest/v1/rpc/compile_credit_complete_checkout":
+        return Response.json(fulfillment);
+      default:
+        throw new Error("Unexpected endpoint: " + path);
+    }
+  };
+  const handler = createHandler((name) => env[name], fetchMock);
+  const root = "http://localhost/functions/v1/ai-credits";
+  return {
+    calls,
+    checkout: () =>
+      handler(
+        new Request(root, {
+          method: "POST",
+          headers: { Authorization: "Bearer test-session" },
+          body: JSON.stringify({
+            action: "checkout",
+            pack: "starter",
+            amount: 1,
+            user: "foreign",
+          }),
+        }),
+      ),
+    webhook: async (
+      { tamper = false, eventName = "payment_link.paid" } = {},
+    ) => {
+      const body = JSON.stringify({
+        event: eventName,
+        payload: {
+          payment_link: { entity: { id: link, reference_id: order } },
+          payment: { entity: { id: payment } },
+        },
+      });
+      const text = new TextEncoder();
+      const hmac = await crypto.subtle.importKey(
+        "raw",
+        text.encode("webhook-secret"),
+        {
+          name: "HMAC",
+          hash: "SHA-256",
+        },
+        false,
+        ["sign"],
+      );
+      const bytes = new Uint8Array(
+        await crypto.subtle.sign("HMAC", hmac, text.encode(body)),
+      );
+      const signature = [...bytes].map((n) => n.toString(16).padStart(2, "0"))
+        .join("");
+      return handler(
+        new Request(root + "/razorpay-webhook", {
+          method: "POST",
+          headers: { "X-Razorpay-Signature": signature },
+          body: tamper ? body + " " : body,
+        }),
+      );
+    },
+  };
+}
+
+Deno.test("checkout takes price and account from the server", async () => {
+  const { checkout, calls } = fixture();
+  const result = await checkout();
+  equal(result.status, 200);
+  equal(await result.json(), { url });
+  equal(calls[1].data, { p_user: user, p_code: "starter", p_mode: "test" });
+  equal(calls[2].data.amount, 14900);
+  equal(calls[3].data, { p_user: user, p_id: order, p_link: link, p_url: url });
+});
+
+Deno.test("checkout rejects untrusted links and keeps live mode off by default", async () => {
+  const invalid = fixture({ shortURL: "https://rzp.io.example.com/i/fake" });
+  equal((await invalid.checkout()).status, 502);
+  equal(invalid.calls.length, 3);
+  const disabled = fixture({ mode: "live" });
+  equal((await disabled.checkout()).status, 503);
+  equal(disabled.calls.length, 1);
+  const paused = fixture({ mode: "live", fulfillment: "credited" });
+  equal((await paused.webhook()).status, 200);
+  equal(paused.calls.at(-1)?.data.p_mode, "live");
+});
+
+Deno.test("webhook verifies raw signature then fetches full captured payment", async () => {
+  const { webhook, calls } = fixture({
+    mode: "live",
+    allowLive: "true",
+    fulfillment: "credited",
+  });
+  equal((await webhook({ tamper: true })).status, 401);
+  equal(
+    (await webhook({ eventName: "payment_link.partially_paid" })).status,
+    200,
+  );
+  equal(calls.length, 0);
+  equal((await webhook()).status, 200);
+  equal(calls.map((call) => call.path), [
+    "/v1/payment_links/" + link,
+    "/rest/v1/rpc/compile_credit_complete_checkout",
+  ]);
+  equal(calls[1].data, {
+    p_id: order,
+    p_link: link,
+    p_payment: payment,
+    p_amount: 14900,
+    p_mode: "live",
+  });
+});
+
+Deno.test("incorrect payment evidence cannot reach fulfillment", async () => {
+  for (
+    const proof of [
+      { ...paid, reference_id: crypto.randomUUID() },
+      { ...paid, currency: "USD" },
+      { ...paid, amount_paid: 5 },
+      {
+        ...paid,
+        payments: [{
+          amount: 14900,
+          payment_id: payment,
+          status: "authorized",
+        }],
+      },
+    ]
+  ) {
+    const { webhook, calls } = fixture({ proof });
+    equal((await webhook()).status, 409);
+    equal(calls.length, 1);
+  }
+});

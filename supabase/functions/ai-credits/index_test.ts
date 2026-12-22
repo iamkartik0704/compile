@@ -126,6 +126,7 @@ Deno.test("balance is scoped and long prompts are rejected before provider calls
   const { invoke, calls } = fixture();
   equal(await (await invoke({ action: "balance", user: "foreign" })).json(), {
     available: 5000,
+    checkoutMode: null,
   });
   equal(calls[1].data, { p_user: user });
   equal(

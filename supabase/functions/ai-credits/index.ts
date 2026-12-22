@@ -1,3 +1,6 @@
+import { createCheckout } from "./razorpay.ts";
+import { readBytes, RequestError } from "./request.ts";
+
 const maxPromptBytes = 512 * 1024;
 const maxOutputTokens = 4096;
 const minOutputTokens = 16;
@@ -8,12 +11,6 @@ const cors = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-class RequestError extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message);
-  }
-}
-
 function json(body: unknown, status = 200) {
   return Response.json(body, {
     status,
@@ -22,39 +19,17 @@ function json(body: unknown, status = 200) {
 }
 
 async function readBody(req: Request) {
-  const reader = req.body?.getReader();
-  if (!reader) throw new RequestError(400, "Send a JSON request.");
-  const chunks: Uint8Array[] = [];
-  let size = 0;
+  const bytes = await readBytes(req, maxPromptBytes);
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxPromptBytes) {
-        void reader.cancel().catch(() => {});
-        throw new RequestError(413, "The hosted AI prompt is too large.");
-      }
-      chunks.push(value);
-    }
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.length;
-    }
     const body = JSON.parse(
       new TextDecoder("utf-8", { fatal: true }).decode(bytes),
     );
     if (!body || typeof body !== "object" || Array.isArray(body)) {
-      throw new RequestError(400, "Send a JSON object.");
+      throw new Error("Expected object");
     }
     return body;
-  } catch (error) {
-    if (error instanceof RequestError) throw error;
-    throw new RequestError(400, "Send a valid JSON request.");
-  } finally {
-    reader.releaseLock();
+  } catch {
+    throw new RequestError(400, "Send a valid JSON object.");
   }
 }
 
@@ -112,6 +87,7 @@ export function createHandler(
     });
   }
 
+  const checkout = createCheckout(env, request, rpc);
   return async (req: Request) => {
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: cors });
@@ -120,6 +96,9 @@ export function createHandler(
     try {
       if (!supabase || !serviceRole) {
         throw new RequestError(503, "AI credits are unavailable.");
+      }
+      if (new URL(req.url).pathname.endsWith("/razorpay-webhook")) {
+        return json(await checkout.webhook(req));
       }
       const authorization = req.headers.get("Authorization") ?? "";
       if (!/^Bearer [^\s,]+$/i.test(authorization)) {
@@ -149,7 +128,14 @@ export function createHandler(
       const data = await readBody(req);
       const account = { p_user: user.id };
       if (data.action === "balance") {
-        return json({ available: await rpc("balance", account) });
+        return json({
+          available: await rpc("balance", account),
+          checkoutMode: checkout.mode,
+        });
+      }
+      if (data.action === "shop") return json(await checkout.shop(user.id));
+      if (data.action === "checkout") {
+        return json(await checkout.start(user.id, data.pack));
       }
       if (
         data.action !== "generate" || typeof data.prompt !== "string" ||

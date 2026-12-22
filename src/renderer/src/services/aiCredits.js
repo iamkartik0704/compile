@@ -17,11 +17,18 @@ export async function withHostedCredits(config = {}) {
   }
 }
 
-export async function getCreditBalance() {
+export async function requestCredits(body) {
   const { supabase } = await import('../lib/supabase')
-  const { data, error } = await supabase.functions.invoke('ai-credits', { body: { action: 'balance' } })
-  if (error || !Number.isSafeInteger(data?.available) || data.available < 0) {
-    throw new Error('Balance unavailable')
+  const { data, error } = await supabase.functions.invoke('ai-credits', { body })
+  if (error) {
+    const problem = await error.context?.json?.().catch(() => null)
+    throw new Error(problem?.error || 'AI credits are temporarily unavailable.')
   }
-  return data.available
+  return data
+}
+
+export async function getCreditBalance() {
+  const data = await requestCredits({ action: 'balance' })
+  if (!Number.isSafeInteger(data?.available) || data.available < 0) throw new Error('Balance unavailable')
+  return data
 }
