@@ -12,7 +12,18 @@ type PaymentLink = {
   currency: string;
   status: string;
   accept_partial: boolean;
+  order_id: string;
   payments?: Payment[] | null;
+};
+
+type CapturedPayment = {
+  id: string;
+  order_id: string;
+  status: string;
+  captured: boolean;
+  amount: number;
+  currency: string;
+  amount_refunded: number;
 };
 
 function hostedCheckoutURL(input: string) {
@@ -65,9 +76,9 @@ export function createCheckout(
     env("COMPILE_RAZORPAY_ALLOW_LIVE") === "true";
   const checkoutMode = keySecret && webhookSecret && canCreate ? mode : null;
 
-  async function paymentLink(path = "", body?: object): Promise<PaymentLink> {
+  async function razorpay<T>(path: string, body?: object): Promise<T> {
     const response = await request(
-      `https://api.razorpay.com/v1/payment_links${path}`,
+      `https://api.razorpay.com/v1/${path}`,
       {
         method: body ? "POST" : "GET",
         headers: {
@@ -133,7 +144,7 @@ export function createCheckout(
         );
       }
 
-      const link = await paymentLink("", {
+      const link = await razorpay<PaymentLink>("payment_links", {
         reference_id: order.id,
         amount: order.amount,
         currency: "INR",
@@ -209,7 +220,7 @@ export function createCheckout(
         throw new RequestError(400, "Invalid Razorpay payment identifiers.");
       }
 
-      const paid = await paymentLink("/" + link.id);
+      const paid = await razorpay<PaymentLink>("payment_links/" + link.id);
       if (
         paid.id !== link.id || paid.reference_id !== link.reference_id ||
         paid.status !== "paid" ||
@@ -224,6 +235,22 @@ export function createCheckout(
         throw new RequestError(
           409,
           "Razorpay has not confirmed the full payment.",
+        );
+      }
+      const captured = await razorpay<CapturedPayment>(
+        "payments/" + payment.id,
+      );
+      if (
+        captured.id !== payment.id || !paid.order_id ||
+        captured.order_id !== paid.order_id ||
+        captured.status !== "captured" || captured.captured !== true ||
+        captured.amount !== paid.amount ||
+        captured.currency !== paid.currency ||
+        captured.amount_refunded !== 0
+      ) {
+        throw new RequestError(
+          409,
+          "Razorpay has not confirmed an unrefunded captured payment.",
         );
       }
       const applied = await rpc("complete_checkout", {

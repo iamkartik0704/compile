@@ -7,6 +7,7 @@ const payment = "pay_Pack";
 const url = "https://rzp.io/rzp/sample";
 const paid = {
   id: link,
+  order_id: "order_pack",
   reference_id: order,
   status: "paid",
   currency: "INR",
@@ -14,6 +15,15 @@ const paid = {
   amount_paid: 14900,
   accept_partial: false,
   payments: [{ payment_id: payment, status: "captured", amount: 14900 }],
+};
+const captured = {
+  id: payment,
+  order_id: paid.order_id,
+  status: "captured",
+  captured: true,
+  amount: 14900,
+  currency: "INR",
+  amount_refunded: 0,
 };
 function equal(actual: unknown, expected: unknown) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -27,12 +37,14 @@ function fixture({
   mode = "test",
   allowLive,
   proof = paid,
+  paymentProof = captured,
   shortURL = url,
   fulfillment = "test_paid",
 }: {
   mode?: string;
   allowLive?: string;
   proof?: typeof paid;
+  paymentProof?: typeof captured;
   shortURL?: string;
   fulfillment?: string;
 } = {}) {
@@ -78,6 +90,8 @@ function fixture({
         });
       case "/v1/payment_links/" + link:
         return Response.json(proof);
+      case "/v1/payments/" + payment:
+        return Response.json(paymentProof);
       case "/rest/v1/rpc/compile_credit_bind_checkout":
         return Response.json(true);
       case "/rest/v1/rpc/compile_credit_complete_checkout":
@@ -177,15 +191,29 @@ Deno.test("webhook verifies raw signature then fetches full captured payment", a
   equal((await webhook()).status, 200);
   equal(calls.map((call) => call.path), [
     "/v1/payment_links/" + link,
+    "/v1/payments/" + payment,
     "/rest/v1/rpc/compile_credit_complete_checkout",
   ]);
-  equal(calls[1].data, {
+  equal(calls[2].data, {
     p_id: order,
     p_link: link,
     p_payment: payment,
     p_amount: 14900,
     p_mode: "live",
   });
+});
+
+Deno.test("already refunded or mismatched captured payments cannot fulfill", async () => {
+  for (
+    const paymentProof of [
+      { ...captured, amount_refunded: 100 },
+      { ...captured, order_id: "order_other" },
+    ]
+  ) {
+    const { webhook, calls } = fixture({ paymentProof });
+    equal((await webhook()).status, 409);
+    equal(calls.length, 2);
+  }
 });
 
 Deno.test("incorrect payment evidence cannot reach fulfillment", async () => {

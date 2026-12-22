@@ -11,7 +11,12 @@ function equal(actual: unknown, expected: unknown) {
 const user = "10000000-0000-0000-0000-000000000000";
 
 function fixture(
-  options: { balance?: number; output?: number; reply?: Response } = {},
+  options: {
+    balance?: number;
+    admission?: number;
+    output?: number;
+    reply?: Response;
+  } = {},
 ) {
   const calls: { path: string; data: Record<string, unknown> }[] = [];
   const env: Record<string, string> = {
@@ -33,6 +38,8 @@ function fixture(
           : new Response(null, { status: 401 });
       case "/rest/v1/rpc/compile_credit_balance":
         return Response.json(options.balance ?? 5000);
+      case "/rest/v1/rpc/compile_credit_admit":
+        return Response.json(options.admission ?? 1);
       case "/rest/v1/rpc/compile_credit_reserve":
         return Response.json(options.output ?? 100);
       case "/rest/v1/rpc/compile_credit_settle":
@@ -76,7 +83,7 @@ Deno.test("metering uses the authenticated account and server-side model", async
   equal(await result.json(), { text: "Hello", charged: 47 });
   equal(calls.map((call) => call.path), [
     "/auth/v1/user",
-    "/rest/v1/rpc/compile_credit_balance",
+    "/rest/v1/rpc/compile_credit_admit",
     "/v1/responses/input_tokens",
     "/rest/v1/rpc/compile_credit_reserve",
     "/v1/responses",
@@ -99,7 +106,7 @@ Deno.test("metering uses the authenticated account and server-side model", async
 });
 
 Deno.test("invalid sessions and depleted balances never reach inference", async () => {
-  const { invoke, calls } = fixture({ balance: 0 });
+  const { invoke, calls } = fixture({ admission: 0 });
   equal(
     (await invoke({ action: "generate", prompt: "hi" }, "invalid")).status,
     401,
@@ -107,6 +114,15 @@ Deno.test("invalid sessions and depleted balances never reach inference", async 
   equal(calls.length, 1);
   equal((await invoke({ action: "generate", prompt: "hi" })).status, 402);
   equal(calls.length, 3);
+});
+
+Deno.test("rate-limited prompts never reach the upstream token counter", async () => {
+  const { invoke, calls } = fixture({ admission: -1 });
+  equal((await invoke({ action: "generate", prompt: "hi" })).status, 429);
+  equal(calls.map((call) => call.path), [
+    "/auth/v1/user",
+    "/rest/v1/rpc/compile_credit_admit",
+  ]);
 });
 
 Deno.test("reserve denial and rejected generation do not charge", async () => {

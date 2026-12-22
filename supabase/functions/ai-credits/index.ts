@@ -3,7 +3,6 @@ import { readBytes, RequestError } from "./request.ts";
 
 const maxPromptBytes = 512 * 1024;
 const maxOutputTokens = 4096;
-const minOutputTokens = 16;
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -146,10 +145,17 @@ export function createHandler(
       if (!providerKey || !model) {
         throw new RequestError(503, "Compile-hosted AI is unavailable.");
       }
-      if (await rpc("balance", account) < minOutputTokens) {
+      const admission = await rpc("admit", account);
+      if (admission === 0) {
         throw new RequestError(
           402,
           "Not enough AI credits. Add tokens or choose a shorter prompt.",
+        );
+      }
+      if (admission !== 1) {
+        throw new RequestError(
+          429,
+          "Another request is in progress or the rate limit was reached. Try again shortly.",
         );
       }
 
