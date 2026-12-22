@@ -69,9 +69,9 @@ Replay uses committed sources and leaves working-tree edits out of that run. Tes
 
 ## Investigate a CI failure inside Compile
 
-Open the repository in Compile and download its CI replay artifact. Open the AI Agent panel and choose **Attach CI replay**, or choose **AI: Investigate CI Failure** in the command palette. Select the artifact's `repro.json`, choose one recorded failure and send a question. An empty prompt asks the agent to investigate and propose a fix.
+Open the repository in Compile and download its CI replay artifact. Open the AI Agent panel and choose **Attach CI replay**, or choose **AI: Investigate CI Failure** in the command palette. Select the artifact's `repro.json`. Expand the **CI replay** row to switch the recorded failure or change sharing options. An empty prompt asks the agent to investigate and propose a fix.
 
-The native harness reads the manifest, replays the chosen failure from its recorded commit, and passes the actual outcome to the configured AI provider. Chat displays the replay status independently of the answer. The model can explain the evidence and use Compile's existing review flow to propose edits. A proposed edit requires review before it is applied.
+The native harness reads the manifest, replays the chosen failure from its recorded commit, and passes the actual outcome to the configured AI provider. Chat displays the replay status independently of the answer. Open editor buffers are current workspace context and can differ from that commit. The model can explain the evidence and use Compile's existing review flow to propose edits. A proposed edit requires review before it is applied.
 
 The workspace and bundle fix the scope of the tool. For a custom image, enter the digest you independently trust. Diagnostic excerpts are private by default. Turn on **Share diagnostic excerpts with the AI provider** to give the model the captured and rerun output. Local replay needs Git, Docker and the recorded commit. AI analysis uses your existing model configuration or available chat allowance.
 

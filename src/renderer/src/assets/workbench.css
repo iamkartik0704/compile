@@ -223,6 +223,10 @@
   border-color: var(--border-focus);
 }
 
+.ide-root .ag-composer .prompt-input:focus-visible {
+  outline: none;
+}
+
 .tree-node:hover,
 .project-root-label:hover,
 .editor-tab:hover {

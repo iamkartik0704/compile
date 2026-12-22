@@ -625,25 +625,6 @@ body {
   box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.15);
 }
 
-.prompt-input {
-  flex: 1;
-  background: transparent;
-  border: none;
-  color: var(--text-primary);
-  font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 1.5;
-  resize: none;
-  outline: none;
-  padding: 6px 0;
-  min-height: 20px;
-  max-height: 120px;
-}
-
-.prompt-input::placeholder {
-  color: var(--text-muted);
-}
-
 .send-btn {
   width: 32px;
   height: 32px;
@@ -1311,21 +1292,43 @@ button.status-item {
 }
 
 .composer-input-row {
-  display: flex;
-  width: 100%;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: 5px;
 }
 
-.prompt-input {
+.composer-input-row:focus-within {
+  background: var(--bg-input);
+}
+
+/* The mirror keeps pasted and wrapped prompts visible without changing the caret. */
+.composer-input-row :is(.prompt-input, .composer-input-mirror) {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
   width: 100%;
+  min-height: 42px;
+  max-height: clamp(84px, 25vh, 168px);
+  margin: 0;
+  padding: 7px 8px;
+  border: 0;
+  font: 13px/1.5 var(--font-sans);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-gutter: stable;
+}
+
+.composer-input-mirror {
+  visibility: hidden;
+  overflow: auto;
+}
+
+.composer-input-row .prompt-input {
   background: transparent;
-  border: none;
+  border-radius: inherit;
   color: var(--text-primary);
-  font-family: var(--font-sans);
-  font-size: 13px;
+  overflow-y: auto;
   resize: none;
-  outline: none;
-  line-height: 1.5;
-  max-height: 200px;
 }
 
 .prompt-input::placeholder {
