@@ -40,13 +40,40 @@ type ModelResponse = {
   }[];
 };
 
+function inferenceEndpoint(env: (name: string) => string | undefined) {
+  const configured = env("COMPILE_INFERENCE_ORIGIN")?.trim();
+  if (!configured) {
+    return {
+      origin: "https://api.openai.com",
+      key: env("OPENAI_API_KEY")?.trim(),
+      maxOutput: maxOutputTokens,
+    };
+  }
+  try {
+    const url = new URL(configured);
+    // Keep routing server-owned. The model gateway must present a valid TLS
+    // certificate, and its credential is separate from the OpenAI credential.
+    if (
+      url.protocol !== "https:" || url.username || url.password ||
+      url.pathname !== "/" || url.search || url.hash
+    ) return null;
+    return {
+      origin: url.origin,
+      key: env("COMPILE_INFERENCE_API_KEY")?.trim(),
+      maxOutput: 512,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function createHandler(
   env: (name: string) => string | undefined,
   request: typeof fetch = fetch,
 ) {
   const supabase = env("SUPABASE_URL")?.replace(/\/$/, "");
   const serviceRole = env("SUPABASE_SERVICE_ROLE_KEY");
-  const providerKey = env("OPENAI_API_KEY")?.trim();
+  const inference = inferenceEndpoint(env);
   const model = env("COMPILE_CREDIT_MODEL")?.trim();
 
   async function rpc(name: string, data: object) {
@@ -74,10 +101,10 @@ export function createHandler(
   }
 
   function provider(path: string, data: object, timeout: number) {
-    return request(`https://api.openai.com/v1/responses${path}`, {
+    return request(`${inference!.origin}/v1/responses${path}`, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${providerKey}`,
+        Authorization: `Bearer ${inference!.key}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify(data),
@@ -86,7 +113,12 @@ export function createHandler(
     });
   }
 
-  const checkout = createCheckout(env, request, rpc, !!providerKey && !!model);
+  const checkout = createCheckout(
+    env,
+    request,
+    rpc,
+    !!inference?.key && !!model,
+  );
   return async (req: Request) => {
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: cors });
@@ -142,7 +174,7 @@ export function createHandler(
       ) {
         throw new RequestError(400, "A text prompt is required.");
       }
-      if (!providerKey || !model) {
+      if (!inference?.key || !model) {
         throw new RequestError(503, "Compile-hosted AI is unavailable.");
       }
       const admission = await rpc("admit", account);
@@ -191,7 +223,7 @@ export function createHandler(
       const outputLimit = await rpc("reserve", {
         ...reservation,
         p_input: tokens,
-        p_output: maxOutputTokens,
+        p_output: inference.maxOutput,
       });
       if (outputLimit === -2) {
         throw new RequestError(

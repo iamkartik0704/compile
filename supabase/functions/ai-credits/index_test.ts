@@ -16,20 +16,36 @@ function fixture(
     admission?: number;
     output?: number;
     reply?: Response;
+    inferenceOrigin?: string;
+    inferenceKey?: string;
   } = {},
 ) {
-  const calls: { path: string; data: Record<string, unknown> }[] = [];
-  const env: Record<string, string> = {
+  const calls: {
+    path: string;
+    data: Record<string, unknown>;
+    origin: string;
+    authorization: string | null;
+    redirect?: RequestRedirect;
+  }[] = [];
+  const env: Record<string, string | undefined> = {
     SUPABASE_URL: "https://project.supabase.co",
     SUPABASE_SERVICE_ROLE_KEY: "service-role-test",
     OPENAI_API_KEY: "provider-test",
     COMPILE_CREDIT_MODEL: "configured-model",
+    COMPILE_INFERENCE_ORIGIN: options.inferenceOrigin,
+    COMPILE_INFERENCE_API_KEY: options.inferenceKey,
   };
   const fetchMock: typeof fetch = async (input, init) => {
-    const path = new URL(String(input)).pathname;
+    const { pathname: path, origin } = new URL(String(input));
     const headers = new Headers(init?.headers);
     const data = typeof init?.body === "string" ? JSON.parse(init.body) : {};
-    calls.push({ path, data });
+    calls.push({
+      path,
+      data,
+      origin,
+      authorization: headers.get("Authorization"),
+      redirect: init?.redirect,
+    });
 
     switch (path) {
       case "/auth/v1/user":
@@ -103,6 +119,43 @@ Deno.test("metering uses the authenticated account and server-side model", async
     p_request: calls[3].data.p_request,
     p_used: 47,
   });
+});
+
+Deno.test("the open-model gateway counts and generates with its own key and output limit", async () => {
+  const { invoke, calls } = fixture({
+    inferenceOrigin: "https://inference.example.com",
+    inferenceKey: "gateway-test-key",
+  });
+  const result = await invoke({
+    action: "generate",
+    prompt: "hi",
+    origin: "https://ignored.example",
+  });
+  equal(result.status, 200);
+  equal(await result.json(), { text: "Hello", charged: 47 });
+  equal(calls[3].data.p_output, 512);
+  for (const call of [calls[2], calls[4]]) {
+    equal(call.origin, "https://inference.example.com");
+    equal(call.authorization, "Bearer gateway-test-key");
+    equal(call.redirect, "error");
+  }
+});
+
+Deno.test("invalid gateway configuration never forwards the OpenAI or user credential", async () => {
+  for (
+    const options of [
+      { inferenceOrigin: "http://inference.example.com", inferenceKey: "key" },
+      {
+        inferenceOrigin: "https://inference.example.com/custom",
+        inferenceKey: "key",
+      },
+      { inferenceOrigin: "https://inference.example.com" },
+    ]
+  ) {
+    const { invoke, calls } = fixture(options);
+    equal((await invoke({ action: "generate", prompt: "hi" })).status, 503);
+    equal(calls.map((call) => call.path), ["/auth/v1/user"]);
+  }
 });
 
 Deno.test("invalid sessions and depleted balances never reach inference", async () => {

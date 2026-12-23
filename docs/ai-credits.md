@@ -15,6 +15,14 @@ Deployment references
 - [Supabase function secrets](https://supabase.com/docs/guides/functions/secrets)
 - [OpenAI token counting API](https://developers.openai.com/api/docs/guides/token-counting)
 
+## Open-model pilot
+
+Use a staging Supabase project and a server that implements both `POST /v1/responses/input_tokens` and `POST /v1/responses`. Set `COMPILE_INFERENCE_ORIGIN` to the inference gateway's HTTPS origin, `COMPILE_INFERENCE_API_KEY` to its dedicated gateway credential, and `COMPILE_CREDIT_MODEL` to the server's model alias. The gateway credential stays in the Edge Function. Keep live checkout disabled during the pilot.
+
+Bind llama.cpp to a private interface and publish only the two required routes through an authenticated HTTPS gateway. Run a single-model server with a fixed context, disable context shifting, and leave model tools disabled. Verify that the input count includes the chat template, the generation respects its output cap, and the provider reports total usage. Compile caps pilot responses at 512 output tokens per call to fit the desktop request timeout. [llama.cpp server reference](https://github.com/ggml-org/llama.cpp/tree/master/tools/server)
+
+A temporary tunnel is suitable for synthetic staging tasks. Its hostname can change when the tunnel restarts. Update `COMPILE_INFERENCE_ORIGIN` after verifying the new URL rejects unsigned requests and returns the correct usage for an authenticated request. Use a stable, authenticated endpoint before serving customer traffic. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
+
 ## Razorpay test checkout
 
 The desktop model picker exposes **Get tokens** to signed-in users when checkout is configured. Packs are one-time purchases with no automatic renewal or expiry. Payments and prices are in INR.
