@@ -25,7 +25,7 @@ The gateway also needs to support JSON object output for workspace tool calls. A
 
 ## Hosted model concurrency
 
-Apply the hosted inference concurrency migration before deploying the updated Edge Function. The function defaults to two concurrent hosted requests across all accounts. Set the server-side `COMPILE_AI_MAX_CONCURRENT` secret to a whole number from 1 to 16 only after measuring the configured provider. An invalid value disables hosted generation until you correct it.
+Apply the hosted inference concurrency migration before deploying the updated Edge Function. The function defaults to two concurrent hosted requests across all accounts. Set the server-side `COMPILE_AI_MAX_CONCURRENT` secret to a whole number from 1 to 16 only after measuring the configured provider. An invalid value disables hosted generation, new live checkout links, and new Starter coupon redemptions until you correct it. Existing payment webhooks still run.
 
 After checking the account, the function claims a shared Postgres slot before token counting or credit reservation. When all slots are in use it returns HTTP 503 with `code: inference_busy` and `Retry-After: 5`. Busy responses leave the token balance intact. A second in-flight request for the same account returns HTTP 429. This limit applies to Compile-hosted generation. Customer-owned model connections and checkout use their existing paths.
 

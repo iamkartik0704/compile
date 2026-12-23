@@ -88,7 +88,8 @@ export function createHandler(
       ? Number(configuredLimit)
       : null)
     : defaultInferenceLimit;
-  const hostedAIConfigured = !!inference?.key && !!model;
+  const hostedAIConfigured = !!inference?.key && !!model &&
+    inferenceLimit !== null;
   const couponCode = env("COMPILE_STARTER_COUPON_CODE")?.trim().toUpperCase();
   const couponEnabled = hostedAIConfigured && !!couponCode &&
     /^[A-Z0-9-]{6,32}$/.test(couponCode);

@@ -16,6 +16,7 @@ function fixture(
     admission?: number;
     capacity?: number;
     configuredLimit?: string;
+    liveCheckout?: boolean;
     countStatus?: number;
     output?: number;
     reply?: Response;
@@ -42,6 +43,16 @@ function fixture(
     COMPILE_INFERENCE_ORIGIN: options.inferenceOrigin,
     COMPILE_INFERENCE_API_KEY: options.inferenceKey,
     COMPILE_STARTER_COUPON_CODE: options.couponCode,
+    ...(options.liveCheckout
+      ? {
+        COMPILE_RAZORPAY_MODE: "live",
+        COMPILE_RAZORPAY_ALLOW_LIVE: "true",
+        RAZORPAY_KEY_ID: "rzp_live_fixture",
+        RAZORPAY_KEY_SECRET: "fixture-key",
+        RAZORPAY_WEBHOOK_SECRET: "fixture-webhook-".repeat(3),
+        RAZORPAY_ACCOUNT_ID: "acc_fixture",
+      }
+      : {}),
   };
   const fetchMock: typeof fetch = async (input, init) => {
     const { pathname: path, origin } = new URL(String(input));
@@ -66,6 +77,8 @@ function fixture(
           : new Response(null, { status: 401 });
       case "/rest/v1/rpc/compile_credit_balance":
         return Response.json(options.balance ?? 5000);
+      case "/rest/v1/rpc/compile_credit_shop":
+        return Response.json({ packs: [], orders: [] });
       case "/rest/v1/rpc/compile_credit_redeem_starter":
         return Response.json(
           options.couponStatus
@@ -372,4 +385,31 @@ Deno.test("a token counting failure releases the acquired lease without reservin
     "/rest/v1/rpc/compile_credit_release_inference",
   ]);
   equal(calls[4].data, { p_user: user, p_request: calls[2].data.p_request });
+});
+
+Deno.test("an invalid concurrency limit also pauses new live checkout and coupons", async () => {
+  const options = { liveCheckout: true, couponCode: "STARTER-TEST" };
+  const valid = fixture(options);
+  const validShop = await (await valid.invoke({ action: "shop" })).json();
+  equal(validShop.checkoutEnabled, true);
+  const validBalance = await (await valid.invoke({ action: "balance" })).json();
+  equal(validBalance.starterCouponEnabled, true);
+
+  const invalid = fixture({ ...options, configuredLimit: "99" });
+  const balance = await (await invalid.invoke({ action: "balance" })).json();
+  equal(balance.checkoutMode, "live");
+  equal(balance.starterCouponEnabled, false);
+  const shop = await (await invalid.invoke({ action: "shop" })).json();
+  equal(shop.checkoutEnabled, false);
+  equal(
+    (await invalid.invoke({ action: "checkout", pack: "starter" })).status,
+    503,
+  );
+  equal(invalid.calls.map((call) => call.path), [
+    "/auth/v1/user",
+    "/rest/v1/rpc/compile_credit_balance",
+    "/auth/v1/user",
+    "/rest/v1/rpc/compile_credit_shop",
+    "/auth/v1/user",
+  ]);
 });
