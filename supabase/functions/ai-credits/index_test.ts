@@ -18,6 +18,9 @@ function fixture(
     reply?: Response;
     inferenceOrigin?: string;
     inferenceKey?: string;
+    couponCode?: string;
+    couponStatus?: string;
+    unverifiedEmail?: boolean;
   } = {},
 ) {
   const calls: {
@@ -34,6 +37,7 @@ function fixture(
     COMPILE_CREDIT_MODEL: "configured-model",
     COMPILE_INFERENCE_ORIGIN: options.inferenceOrigin,
     COMPILE_INFERENCE_API_KEY: options.inferenceKey,
+    COMPILE_STARTER_COUPON_CODE: options.couponCode,
   };
   const fetchMock: typeof fetch = async (input, init) => {
     const { pathname: path, origin } = new URL(String(input));
@@ -50,10 +54,20 @@ function fixture(
     switch (path) {
       case "/auth/v1/user":
         return headers.get("Authorization") === "Bearer valid-session"
-          ? Response.json({ id: user })
+          ? Response.json({
+            id: user,
+            email: "user@example.com",
+            email_confirmed_at: options.unverifiedEmail ? null : "2026-12-23",
+          })
           : new Response(null, { status: 401 });
       case "/rest/v1/rpc/compile_credit_balance":
         return Response.json(options.balance ?? 5000);
+      case "/rest/v1/rpc/compile_credit_redeem_starter":
+        return Response.json(
+          options.couponStatus
+            ? { status: options.couponStatus }
+            : { status: "redeemed", tokens: 100_000 },
+        );
       case "/rest/v1/rpc/compile_credit_admit":
         return Response.json(options.admission ?? 1);
       case "/rest/v1/rpc/compile_credit_reserve":
@@ -119,6 +133,58 @@ Deno.test("metering uses the authenticated account and server-side model", async
     p_request: calls[3].data.p_request,
     p_used: 47,
   });
+});
+
+Deno.test("Starter coupon uses the verified account and server-side allowance", async () => {
+  const { invoke, calls } = fixture({ couponCode: "STARTER-TEST" });
+  const reply = await invoke({
+    action: "redeem_starter",
+    code: " starter-test ",
+    user: "someone-else",
+    plan: "plus",
+    tokens: 1_000_000,
+  });
+  equal(reply.status, 200);
+  equal(await reply.json(), { status: "redeemed", tokens: 100_000 });
+  equal(calls[1].path, "/rest/v1/rpc/compile_credit_redeem_starter");
+  equal(calls[1].data, { p_user: user });
+  const balance = await invoke({ action: "balance" });
+  equal((await balance.json()).starterCouponEnabled, true);
+});
+
+Deno.test("Starter coupon rejects invalid codes, unverified accounts and paused inference", async () => {
+  const body = { action: "redeem_starter", code: "STARTER-TEST" };
+  for (
+    const [options, input, status] of [
+      [{}, body, 503],
+      [{ couponCode: body.code, unverifiedEmail: true }, body, 403],
+      [{ couponCode: body.code }, { ...body, code: "WRONG" }, 400],
+      [
+        { couponCode: body.code, inferenceOrigin: "https://gateway.example" },
+        body,
+        503,
+      ],
+    ] as const
+  ) {
+    const { invoke, calls } = fixture(options);
+    equal((await invoke(input)).status, status);
+    equal(calls.map((call) => call.path), ["/auth/v1/user"]);
+  }
+});
+
+Deno.test("Starter coupon reports a prior redemption and respects payment holds", async () => {
+  const body = { action: "redeem_starter", code: "STARTER-TEST" };
+  const duplicate = await fixture({
+    couponCode: body.code,
+    couponStatus: "already_redeemed",
+  }).invoke(body);
+  equal(duplicate.status, 200);
+  equal(await duplicate.json(), { status: "already_redeemed" });
+  const held = await fixture({
+    couponCode: body.code,
+    couponStatus: "payment_review",
+  }).invoke(body);
+  equal(held.status, 403);
 });
 
 Deno.test("the open-model gateway counts and generates with its own key and output limit", async () => {
@@ -199,6 +265,7 @@ Deno.test("balance is scoped and long prompts are rejected before provider calls
   equal(await (await invoke({ action: "balance", user: "foreign" })).json(), {
     available: 5000,
     checkoutMode: null,
+    starterCouponEnabled: false,
   });
   equal(calls[1].data, { p_user: user });
   equal(

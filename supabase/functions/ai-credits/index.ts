@@ -75,6 +75,10 @@ export function createHandler(
   const serviceRole = env("SUPABASE_SERVICE_ROLE_KEY");
   const inference = inferenceEndpoint(env);
   const model = env("COMPILE_CREDIT_MODEL")?.trim();
+  const hostedAIConfigured = !!inference?.key && !!model;
+  const couponCode = env("COMPILE_STARTER_COUPON_CODE")?.trim().toUpperCase();
+  const couponEnabled = hostedAIConfigured && !!couponCode &&
+    /^[A-Z0-9-]{6,32}$/.test(couponCode);
 
   async function rpc(name: string, data: object) {
     const result = await request(
@@ -117,7 +121,17 @@ export function createHandler(
     env,
     request,
     rpc,
-    !!inference?.key && !!model,
+    hostedAIConfigured,
+    async () => {
+      const ready = await provider("/input_tokens", {
+        model,
+        input: "Ready",
+        truncation: "disabled",
+      }, 5_000);
+      if (!ready.ok) return false;
+      const count = (await ready.json())?.input_tokens;
+      return Number.isSafeInteger(count) && count > 0;
+    },
   );
   return async (req: Request) => {
     if (req.method === "OPTIONS") {
@@ -162,7 +176,52 @@ export function createHandler(
         return json({
           available: await rpc("balance", account),
           checkoutMode: checkout.mode,
+          starterCouponEnabled: couponEnabled,
         });
+      }
+      if (data.action === "redeem_starter") {
+        if (!couponEnabled) {
+          throw new RequestError(
+            503,
+            "Starter coupon redemption is unavailable.",
+          );
+        }
+        if (!user.email || !user.email_confirmed_at) {
+          throw new RequestError(
+            403,
+            "Verify your email to redeem the Starter coupon.",
+          );
+        }
+        if (
+          typeof data.code !== "string" || data.code.length > 64 ||
+          data.code.trim().toUpperCase() !== couponCode
+        ) {
+          throw new RequestError(400, "This Starter coupon is invalid.");
+        }
+        const outcome = await rpc("redeem_starter", account) as {
+          status: string;
+          tokens?: number;
+        };
+        if (outcome?.status === "payment_review") {
+          throw new RequestError(
+            403,
+            "Coupon redemption is paused while a payment is under review.",
+          );
+        }
+        if (outcome?.status === "already_redeemed") {
+          return json({ status: outcome.status });
+        }
+        if (
+          outcome?.status !== "redeemed" ||
+          typeof outcome.tokens !== "number" ||
+          !Number.isSafeInteger(outcome.tokens) || outcome.tokens <= 0
+        ) {
+          throw new RequestError(
+            503,
+            "Starter coupon redemption is unavailable.",
+          );
+        }
+        return json({ status: outcome.status, tokens: outcome.tokens });
       }
       if (data.action === "shop") return json(await checkout.shop(user.id));
       if (data.action === "checkout") {

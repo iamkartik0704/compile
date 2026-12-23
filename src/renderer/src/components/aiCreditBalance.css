@@ -58,7 +58,9 @@
 .ai-credit-packs small { color: var(--text-muted); }
 .ai-credit-packs .ai-credit-error { color: var(--accent-rose); }
 
-.ai-credit-pack button {
+.ai-credit-pack button,
+.ai-credit-coupon button,
+.ai-credit-coupon input {
   padding: 3px 6px;
   border: 1px solid var(--border-base);
   border-radius: 4px;
@@ -67,6 +69,18 @@
   font: inherit;
 }
 
-.ai-credit-pack button:not(:disabled) { cursor: pointer; }
-.ai-credit-pack button:hover:not(:disabled) { background: var(--bg-hover); }
-.ai-credit-pack button:disabled { opacity: .55; }
+.ai-credit-packs button:not(:disabled) { cursor: pointer; }
+.ai-credit-packs button:hover:not(:disabled) { background: var(--bg-hover); }
+.ai-credit-packs button:disabled { opacity: .55; }
+
+.ai-credit-coupon {
+  display: grid;
+  gap: 5px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border-base);
+}
+
+.ai-credit-coupon label { color: var(--text-primary); font-weight: 600; }
+.ai-credit-coupon-entry { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-credit-coupon input { flex: 1 1 10ch; min-width: 0; }
+.ai-credit-coupon input:focus-visible { outline: 1px solid var(--border-focus); }

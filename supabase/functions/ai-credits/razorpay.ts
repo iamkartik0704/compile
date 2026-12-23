@@ -79,6 +79,7 @@ export function createCheckout(
   request: typeof fetch,
   rpc: Rpc,
   hostedAIConfigured: boolean,
+  hostedAIReady: () => Promise<boolean>,
 ) {
   const configured = env("COMPILE_RAZORPAY_MODE");
   const keyId = env("RAZORPAY_KEY_ID");
@@ -222,6 +223,14 @@ export function createCheckout(
         throw new RequestError(
           429,
           "A checkout is being prepared or the retry limit was reached. Try again shortly.",
+        );
+      }
+      if (
+        checkoutMode === "live" && !(await hostedAIReady().catch(() => false))
+      ) {
+        throw new RequestError(
+          503,
+          "New purchases are paused while Compile-hosted AI is unavailable.",
         );
       }
 
