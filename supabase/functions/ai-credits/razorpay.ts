@@ -254,12 +254,15 @@ export function createCheckout(
         );
       }
       const url = hostedCheckoutURL(link.short_url);
-      const saved = await rpc("bind_checkout", {
+      const binding = {
         p_user: user,
         p_id: order.id,
         p_link: link.id,
         p_url: url,
-      });
+      };
+      const saved = await rpc("bind_checkout", binding).catch(() =>
+        rpc("bind_checkout", binding)
+      );
       if (saved !== true) {
         throw new RequestError(
           503,
@@ -321,6 +324,15 @@ export function createCheckout(
         throw new RequestError(400, "Invalid Razorpay payment identifiers.");
       }
 
+      const known = await rpc("checkout_matches", {
+        p_id: link.reference_id,
+        p_link: link.id,
+        p_mode: mode,
+      });
+      if (known === false) return { received: true };
+      if (known !== true) {
+        throw new RequestError(503, "The checkout could not be verified.");
+      }
       const paid = await razorpay<PaymentLink>("payment_links/" + link.id);
       if (
         paid.id !== link.id || paid.reference_id !== link.reference_id ||
@@ -329,7 +341,8 @@ export function createCheckout(
         !Number.isSafeInteger(paid.amount) ||
         paid.amount <= 0 || paid.amount !== paid.amount_paid ||
         !paid.payments?.some((entry) =>
-          entry.payment_id === payment.id && entry.status === "captured" &&
+          entry.payment_id === payment.id &&
+          (entry.status === "captured" || entry.status === "refunded") &&
           entry.amount === paid.amount
         )
       ) {
@@ -341,28 +354,40 @@ export function createCheckout(
       const captured = await razorpay<CapturedPayment>(
         "payments/" + payment.id,
       );
+      const refunded = captured.amount_refunded;
       if (
         captured.id !== payment.id || !paid.order_id ||
         captured.order_id !== paid.order_id ||
-        captured.status !== "captured" || captured.captured !== true ||
+        (captured.status !== "captured" && captured.status !== "refunded") ||
+        captured.captured !== true ||
         captured.amount !== paid.amount ||
         captured.currency !== paid.currency ||
-        captured.amount_refunded !== 0
+        !Number.isSafeInteger(refunded) || refunded < 0 ||
+        refunded > paid.amount ||
+        (captured.status === "refunded" && refunded === 0)
       ) {
         throw new RequestError(
           409,
-          "Razorpay has not confirmed an unrefunded captured payment.",
+          "Razorpay has not confirmed the captured payment details.",
         );
       }
-      const applied = await rpc("complete_checkout", {
+      const applied = await rpc("complete_verified_checkout", {
         p_id: paid.reference_id,
         p_link: paid.id,
         p_payment: payment.id,
         p_amount: paid.amount,
         p_mode: mode,
+        p_refunded: refunded,
       });
       if (
-        !["credited", "duplicate", "test_paid", "unknown", "payment_review"]
+        ![
+          "credited",
+          "duplicate",
+          "test_paid",
+          "unknown",
+          "payment_review",
+          "refunded",
+        ]
           .includes(
             String(applied),
           )

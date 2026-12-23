@@ -59,7 +59,7 @@ In Compile, sign in with a verified email, choose **Compile AI (credits)** and o
 
 ## Payment reviews
 
-Compile fetches refund and dispute evidence from Razorpay before recording a case. An unresolved case on a live purchase pauses new checkouts and new hosted AI requests for that account. In-flight requests can settle normally. If the case arrives first, the paid webhook records the checkout but withholds the grant. Repeated delivery does not create another hold or grant. Test cases appear in order history and never pause a live balance.
+Compile fetches refund and dispute evidence from Razorpay before recording a case. An unresolved case on a live purchase pauses new checkouts and new hosted AI requests for that account. In-flight requests can settle normally. If Razorpay has already refunded the payment when the paid event arrives, Compile records the refund against the order and withholds the grant. Repeated deliveries cannot restore credits to a refunded order. Test cases appear in order history and never pause a live balance.
 
 Use the Razorpay Dashboard to reconcile the original payment, refund, and dispute status. Monitor open cases from the privileged SQL editor and act on dispute deadlines in Razorpay.
 
@@ -77,6 +77,8 @@ order by r.recorded_at;
 ```
 
 Only a database operator can release a hold. Reconcile any granted tokens against the net payment first, including tokens already spent. Record the outcome in `resolution` and set `resolved_at` in the same transaction as any wallet adjustment. Keep the hold open if the balance or provider outcome remains unresolved. If a withheld payment still qualifies for full credits after review, resend its original paid event. The function will fetch current payment details before it fulfills the order.
+
+The paid event can also supply verified refund totals for an order that was already credited. Check for those orders with `provider_refunded_amount > provider_refund_reviewed_amount` on `compile_credits.checkouts` and the corresponding Razorpay grant. Once you reconcile that amount, update `provider_refund_reviewed_amount` in the same transaction as the wallet adjustment and any matching case resolution.
 
 ## Manual fulfillment
 

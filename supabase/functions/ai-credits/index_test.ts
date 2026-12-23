@@ -135,6 +135,22 @@ Deno.test("metering uses the authenticated account and server-side model", async
   });
 });
 
+Deno.test("inconsistent positive or missing usage releases the hold and withholds the response", async () => {
+  for (const used of [0, 139, undefined]) {
+    const { invoke, calls } = fixture({
+      reply: Response.json({
+        usage: { total_tokens: used },
+        output: [{
+          type: "message",
+          content: [{ type: "output_text", text: "Hello" }],
+        }],
+      }),
+    });
+    equal((await invoke({ action: "generate", prompt: "hi" })).status, 502);
+    equal(calls.at(-1)?.data.p_used, 0);
+  }
+});
+
 Deno.test("Starter coupon uses the verified account and server-side allowance", async () => {
   const { invoke, calls } = fixture({ couponCode: "STARTER-TEST" });
   const reply = await invoke({

@@ -55,6 +55,8 @@ function fixture({
   merchantId = merchant,
   hostedAIConfigured = true,
   hostedAIReady = true,
+  checkoutMatches = true,
+  bindConnectionLost = false,
 }: {
   mode?: string;
   allowLive?: string;
@@ -67,8 +69,11 @@ function fixture({
   merchantId?: string;
   hostedAIConfigured?: boolean;
   hostedAIReady?: boolean;
+  checkoutMatches?: boolean;
+  bindConnectionLost?: boolean;
 } = {}) {
   const calls: { path: string; data: Record<string, unknown> }[] = [];
+  let bindAttempts = 0;
   const env: Record<string, string | undefined> = {
     SUPABASE_URL: "https://project.supabase.co",
     SUPABASE_SERVICE_ROLE_KEY: "server-test",
@@ -126,8 +131,14 @@ function fixture({
       case "/rest/v1/rpc/compile_credit_record_payment_review":
         return Response.json(null);
       case "/rest/v1/rpc/compile_credit_bind_checkout":
+        bindAttempts++;
+        if (bindConnectionLost && bindAttempts === 1) {
+          throw new Error("Lost the checkout binding response.");
+        }
         return Response.json(true);
-      case "/rest/v1/rpc/compile_credit_complete_checkout":
+      case "/rest/v1/rpc/compile_credit_checkout_matches":
+        return Response.json(checkoutMatches);
+      case "/rest/v1/rpc/compile_credit_complete_verified_checkout":
         return Response.json(fulfillment);
       default:
         throw new Error("Unexpected endpoint: " + path);
@@ -204,6 +215,13 @@ Deno.test("checkout takes price and account from the server", async () => {
   equal(calls[3].data, { p_user: user, p_id: order, p_link: link, p_url: url });
 });
 
+Deno.test("checkout retries the same link binding when its response is lost", async () => {
+  const { checkout, calls } = fixture({ bindConnectionLost: true });
+  equal((await checkout()).status, 200);
+  equal(calls.filter((call) => call.path === "/v1/payment_links").length, 1);
+  equal(calls.at(-1), calls.at(-2));
+});
+
 Deno.test("checkout rejects untrusted links and keeps live mode off by default", async () => {
   const invalid = fixture({ shortURL: "https://rzp.io.example.com/i/fake" });
   equal((await invalid.checkout()).status, 502);
@@ -230,29 +248,49 @@ Deno.test("webhook verifies raw signature then fetches full captured payment", a
   equal(calls.length, 0);
   equal((await webhook()).status, 200);
   equal(calls.map((call) => call.path), [
+    "/rest/v1/rpc/compile_credit_checkout_matches",
     "/v1/payment_links/" + link,
     "/v1/payments/" + payment,
-    "/rest/v1/rpc/compile_credit_complete_checkout",
+    "/rest/v1/rpc/compile_credit_complete_verified_checkout",
   ]);
-  equal(calls[2].data, {
+  equal(calls[3].data, {
     p_id: order,
     p_link: link,
     p_payment: payment,
     p_amount: 14900,
     p_mode: "live",
+    p_refunded: 0,
   });
 });
 
-Deno.test("already refunded or mismatched captured payments cannot fulfill", async () => {
+Deno.test("already refunded captured payments are acknowledged and reconciled", async () => {
+  const { webhook, calls } = fixture({
+    paymentProof: { ...captured, status: "refunded", amount_refunded: 14900 },
+    fulfillment: "refunded",
+  });
+  equal((await webhook()).status, 200);
+  equal(calls.at(-1)?.data.p_refunded, 14900);
+});
+
+Deno.test("paid links for a different checkout are ignored before calling Razorpay", async () => {
+  const { webhook, calls } = fixture({ checkoutMatches: false });
+  equal((await webhook()).status, 200);
+  equal(calls.map(({ path }) => path), [
+    "/rest/v1/rpc/compile_credit_checkout_matches",
+  ]);
+});
+
+Deno.test("mismatched captured payments and invalid refund totals cannot fulfill", async () => {
   for (
     const paymentProof of [
-      { ...captured, amount_refunded: 100 },
+      { ...captured, amount_refunded: 15000 },
+      { ...captured, status: "refunded", amount_refunded: 0 },
       { ...captured, order_id: "order_other" },
     ]
   ) {
     const { webhook, calls } = fixture({ paymentProof });
     equal((await webhook()).status, 409);
-    equal(calls.length, 2);
+    equal(calls.length, 3);
   }
 });
 
@@ -274,7 +312,7 @@ Deno.test("incorrect payment evidence cannot reach fulfillment", async () => {
   ) {
     const { webhook, calls } = fixture({ proof });
     equal((await webhook()).status, 409);
-    equal(calls.length, 1);
+    equal(calls.length, 2);
   }
 });
 
