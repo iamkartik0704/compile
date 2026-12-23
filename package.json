@@ -31,7 +31,7 @@
     "dagre": "^0.8.5",
     "diff": "^9.0.0",
     "emmet-monaco-es": "^5.7.0",
-    "framer-motion": "^13.2.0",
+    "framer-motion": "^15.0.3",
     "lucide-react": "^1.91.0",
     "monaco-editor": "0.55.1",
     "pyright": "^1.1.414",
