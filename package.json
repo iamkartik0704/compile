@@ -39,7 +39,7 @@
     "react-markdown": "^10.1.0",
     "react-syntax-highlighter": "^16.1.2",
     "reactflow": "^11.11.4",
-    "three": "^0.185.1",
+    "three": "^0.187.0",
     "typescript-language-server": "^4.3.3",
     "vscode-languageclient": "^12.0.0",
     "web-tree-sitter": "^0.27.2",
