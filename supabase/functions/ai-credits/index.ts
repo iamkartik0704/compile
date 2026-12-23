@@ -3,17 +3,24 @@ import { readBytes, RequestError } from "./request.ts";
 
 const maxPromptBytes = 512 * 1024;
 const maxOutputTokens = 4096;
+const defaultInferenceLimit = 2;
+const capacityRetrySeconds = 5;
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Expose-Headers": "Retry-After",
 };
 
-function json(body: unknown, status = 200) {
+function json(
+  body: unknown,
+  status = 200,
+  headers: Record<string, string> = {},
+) {
   return Response.json(body, {
     status,
-    headers: { ...cors, "Cache-Control": "no-store" },
+    headers: { ...cors, "Cache-Control": "no-store", ...headers },
   });
 }
 
@@ -75,6 +82,12 @@ export function createHandler(
   const serviceRole = env("SUPABASE_SERVICE_ROLE_KEY");
   const inference = inferenceEndpoint(env);
   const model = env("COMPILE_CREDIT_MODEL")?.trim();
+  const configuredLimit = env("COMPILE_AI_MAX_CONCURRENT")?.trim();
+  const inferenceLimit = configuredLimit
+    ? (/^(?:[1-9]|1[0-6])$/.test(configuredLimit)
+      ? Number(configuredLimit)
+      : null)
+    : defaultInferenceLimit;
   const hostedAIConfigured = !!inference?.key && !!model;
   const couponCode = env("COMPILE_STARTER_COUPON_CODE")?.trim().toUpperCase();
   const couponEnabled = hostedAIConfigured && !!couponCode &&
@@ -138,6 +151,7 @@ export function createHandler(
       return new Response(null, { status: 204, headers: cors });
     }
     if (req.method !== "POST") return json({ error: "Use POST." }, 405);
+    let inferenceLease: { p_user: string; p_request: string } | undefined;
     try {
       if (!supabase || !serviceRole) {
         throw new RequestError(503, "AI credits are unavailable.");
@@ -233,7 +247,7 @@ export function createHandler(
       ) {
         throw new RequestError(400, "A text prompt is required.");
       }
-      if (!inference?.key || !model) {
+      if (!inference?.key || !model || inferenceLimit === null) {
         throw new RequestError(503, "Compile-hosted AI is unavailable.");
       }
       const admission = await rpc("admit", account);
@@ -255,6 +269,29 @@ export function createHandler(
           "Another request is in progress or the rate limit was reached. Try again shortly.",
         );
       }
+
+      const reservation = { ...account, p_request: crypto.randomUUID() };
+      const capacity = await rpc("acquire_inference", {
+        ...reservation,
+        p_limit: inferenceLimit,
+      });
+      if (capacity === 0) {
+        return json(
+          {
+            error: "Compile AI is busy. Try again in a few seconds.",
+            code: "inference_busy",
+          },
+          503,
+          { "Retry-After": String(capacityRetrySeconds) },
+        );
+      }
+      if (capacity === -1) {
+        throw new RequestError(429, "Another request is already in progress.");
+      }
+      if (capacity !== 1) {
+        throw new RequestError(503, "Compile-hosted AI is unavailable.");
+      }
+      inferenceLease = reservation;
 
       // Count the same request that will run, including format overhead.
       const input = {
@@ -289,7 +326,6 @@ export function createHandler(
           "The hosted model did not provide a usable token count.",
         );
       }
-      const reservation = { ...account, p_request: crypto.randomUUID() };
       const outputLimit = await rpc("reserve", {
         ...reservation,
         p_input: tokens,
@@ -377,6 +413,15 @@ export function createHandler(
       return json({
         error: "Compile-hosted AI is temporarily unavailable. Try again later.",
       }, 503);
+    } finally {
+      if (inferenceLease) {
+        try {
+          await rpc("release_inference", inferenceLease);
+        } catch {
+          // The lease will expire if the database is temporarily unavailable.
+          console.warn("Could not release a hosted inference lease.");
+        }
+      }
     }
   };
 }
