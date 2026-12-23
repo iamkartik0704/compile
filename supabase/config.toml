@@ -1,0 +1,4 @@
+project_id = "compile"
+
+[functions.ai-credits]
+verify_jwt = false

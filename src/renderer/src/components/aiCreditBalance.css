@@ -1,0 +1,72 @@
+.ai-credit-balance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 3px 6px 7px;
+  border-bottom: 1px solid var(--border-base);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.ai-credit-balance strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.ai-credit-balance span { font-variant-numeric: tabular-nums; }
+
+.ai-credit-shop {
+  padding: 3px 6px 5px;
+  border-bottom: 1px solid var(--border-base);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.ai-credit-shop summary {
+  width: fit-content;
+  padding-block: 3px;
+  cursor: pointer;
+  color: var(--accent-color);
+}
+
+.ide-root .ai-credit-shop summary:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.ai-credit-packs {
+  display: grid;
+  gap: 6px;
+  max-height: min(30vh, 210px);
+  overflow-y: auto;
+  padding-block: 4px;
+}
+
+.ai-credit-pack {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border-base);
+}
+
+.ai-credit-pack strong { display: block; color: var(--text-primary); }
+.ai-credit-packs small { color: var(--text-muted); }
+.ai-credit-packs .ai-credit-error { color: var(--accent-rose); }
+
+.ai-credit-pack button {
+  padding: 3px 6px;
+  border: 1px solid var(--border-base);
+  border-radius: 4px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.ai-credit-pack button:not(:disabled) { cursor: pointer; }
+.ai-credit-pack button:hover:not(:disabled) { background: var(--bg-hover); }
+.ai-credit-pack button:disabled { opacity: .55; }

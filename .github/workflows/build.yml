@@ -58,14 +58,17 @@ jobs:
           cache: npm
       - run: npm audit --audit-level=moderate
       - run: node --test dev-fixtures/cpp-replay.test.mjs dev-fixtures/workbench-themes.test.mjs
+      - name: Test the AI credits Edge Function
+        run: npx --yes deno@2.9.10 test supabase/functions/ai-credits
       - name: Build and smoke-test Linux desktop image
         env:
           SUPABASE_PUBLIC_URL: ${{ vars.VITE_SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_VALUE: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_COMPILE_AI_CREDITS: ${{ vars.VITE_COMPILE_AI_CREDITS }}
         run: |
-          docker build --target runtime --build-arg SUPABASE_PUBLIC_URL --build-arg SUPABASE_PUBLISHABLE_VALUE -t compile-wails:ci .
+          docker build --target runtime --build-arg SUPABASE_PUBLIC_URL --build-arg SUPABASE_PUBLISHABLE_VALUE --build-arg VITE_COMPILE_AI_CREDITS -t compile-wails:ci .
           bash docker/smoke-test.sh compile-wails:ci
-          docker buildx build --target artifacts --build-arg SUPABASE_PUBLIC_URL --build-arg SUPABASE_PUBLISHABLE_VALUE --output type=local,dest=output/linux .
+          docker buildx build --target artifacts --build-arg SUPABASE_PUBLIC_URL --build-arg SUPABASE_PUBLISHABLE_VALUE --build-arg VITE_COMPILE_AI_CREDITS --output type=local,dest=output/linux .
           dpkg-deb --info output/linux/*.deb
           tar -tzf output/linux/*.tar.gz
           version=$(node -p 'require("./package.json").version')
@@ -114,6 +117,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_COMPILE_AI_CREDITS: ${{ vars.VITE_COMPILE_AI_CREDITS }}
       - run: go mod verify
       - run: go test . ./internal/... ./cmd/...
       - run: go vet . ./internal/... ./cmd/...

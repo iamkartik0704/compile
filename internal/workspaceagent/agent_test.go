@@ -15,8 +15,8 @@ import (
 	"compile-sidecar/internal/cirepro"
 )
 
-const broken = "def add(a, b):\n    return a - b\n"
-const fixed = "def add(a, b):\n    return a + b\n"
+const broken = "def add(a, b) -> int:\n    return a - b\n"
+const fixed = "def add(a, b) -> int:\n    return a + b\n"
 
 func newRepo(t *testing.T) string {
 	t.Helper()
@@ -114,7 +114,7 @@ func TestWorkspaceVerifiesLatestProposal(t *testing.T) {
 		}
 		tr := tar.NewReader(archive)
 		calls++
-		want := []string{broken, strings.Replace(broken, "-", "*", 1), fixed}[calls-1]
+		want := []string{broken, strings.Replace(broken, "a - b", "a * b", 1), fixed}[calls-1]
 		out := cirepro.WorkspaceTestResult{Executed: 1}
 		for {
 			hdr, err := tr.Next()
@@ -141,6 +141,14 @@ func TestWorkspaceVerifiesLatestProposal(t *testing.T) {
 	}
 	result, err := run(t.Context(), dir, Request{Task: "Fix the addition bug", Runner: "auto"},
 		scripted(t, actions, func(step int, prompt string) {
+			if step == 2 {
+				if !strings.Contains(prompt, `read result at revision 0 for "calc.py":`) {
+					t.Fatal("the read result was not distinguished from a tool call")
+				}
+				if !strings.Contains(prompt, "def add(a, b) -> int:") {
+					t.Fatal("the model did not receive literal source punctuation")
+				}
+			}
 			if (step == 3 || step == 5) && !strings.Contains(prompt, `"status":"failed"`) {
 				t.Fatal("the model did not receive the failed run")
 			}
