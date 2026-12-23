@@ -94,6 +94,14 @@ For the first public Wails release from this workflow:
 
 When publisher credentials are unavailable, a maintainer can approve unsigned stable packages for one exact tag by setting the repository variable `COMPILE_UNSIGNED_STABLE_TAG` to that tag before creating it. The workflow keeps the normal signing requirement for other tags, smoke-tests the approved unsigned packages, and includes the signing limitations in the release draft. Verify all packages and their checksums before publishing. Keep the same signing notices beside the website downloads. The existing preview process remains available for testing.
 
+Download the exact Windows installer and checksum manifest from the draft. Use a Windows machine with current Microsoft Defender protections enabled and run the check before publishing the release or changing website links.
+
+```powershell
+pwsh -NoProfile -File scripts/verify-windows-release.ps1 -Installer ./compile-setup-2.0.6.exe -ChecksumFile ./SHA256SUMS.txt
+```
+
+Keep the draft unpublished if Defender quarantines the file, the scan fails, or the checksum differs. Record the package SHA-256 and detection name for investigation. The GitHub Actions install smoke test does not replace this check.
+
 ## Reproduce a CI test failure
 
 The reproduction CLI and GitHub Action capture CTest, Python unittest, Node.js, Go and Rust test failures into a shareable report. Rerun the failed test in the same pinned Linux container from its recorded commit. Compile’s AI Agent can investigate a failure directly from its manifest. [Setup and usage](docs/ctest-repro.md).
