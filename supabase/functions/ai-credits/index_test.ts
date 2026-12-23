@@ -152,3 +152,16 @@ Deno.test("balance is scoped and long prompts are rejected before provider calls
   );
   equal(calls.length, 3);
 });
+
+Deno.test("a payment review stops hosted AI at admission or reservation", async () => {
+  for (
+    const [options, lastCall] of [
+      [{ admission: -2 }, "admit"],
+      [{ output: -2 }, "reserve"],
+    ] as const
+  ) {
+    const { invoke, calls } = fixture(options);
+    equal((await invoke({ action: "generate", prompt: "hi" })).status, 403);
+    equal(calls.at(-1)?.path, "/rest/v1/rpc/compile_credit_" + lastCall);
+  }
+});

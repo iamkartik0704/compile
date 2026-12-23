@@ -26,6 +26,23 @@ type CapturedPayment = {
   amount_refunded: number;
 };
 
+type PaymentReview = {
+  id: string;
+  payment_id: string;
+  amount: number;
+  currency: string;
+  status: string;
+};
+
+const disputeEvents = new Set([
+  "payment.dispute.created",
+  "payment.dispute.under_review",
+  "payment.dispute.action_required",
+  "payment.dispute.won",
+  "payment.dispute.lost",
+  "payment.dispute.closed",
+]);
+
 function hostedCheckoutURL(input: string) {
   const url = new URL(input);
   if (url.origin !== "https://rzp.io" || url.username || url.password) {
@@ -61,11 +78,13 @@ export function createCheckout(
   env: (name: string) => string | undefined,
   request: typeof fetch,
   rpc: Rpc,
+  hostedAIConfigured: boolean,
 ) {
   const configured = env("COMPILE_RAZORPAY_MODE");
   const keyId = env("RAZORPAY_KEY_ID");
   const keySecret = env("RAZORPAY_KEY_SECRET");
   const webhookSecret = env("RAZORPAY_WEBHOOK_SECRET");
+  const merchant = env("RAZORPAY_ACCOUNT_ID");
   const mode: PurchaseMode | null =
     configured === "test" && keyId?.startsWith("rzp_test_")
       ? "test"
@@ -73,8 +92,13 @@ export function createCheckout(
       ? "live"
       : null;
   const canCreate = mode === "test" ||
-    env("COMPILE_RAZORPAY_ALLOW_LIVE") === "true";
-  const checkoutMode = keySecret && webhookSecret && canCreate ? mode : null;
+    (hostedAIConfigured && env("COMPILE_RAZORPAY_ALLOW_LIVE") === "true");
+  const configuredSecrets = keySecret && webhookSecret && (
+    mode === "test" ||
+    (mode === "live" && /^acc_[a-zA-Z0-9]+$/.test(merchant ?? "") &&
+      webhookSecret.length >= 32 && webhookSecret !== keySecret)
+  );
+  const checkoutMode = configuredSecrets && canCreate ? mode : null;
 
   async function razorpay<T>(path: string, body?: object): Promise<T> {
     const response = await request(
@@ -99,17 +123,68 @@ export function createCheckout(
     return response.json();
   }
 
+  async function reviewPayment(
+    kind: "refund" | "dispute",
+    reported: Partial<PaymentReview> | undefined,
+  ) {
+    const caseId = reported?.id;
+    const paymentId = reported?.payment_id;
+    const casePattern = kind === "refund"
+      ? /^rfnd_[a-zA-Z0-9]+$/
+      : /^disp_[a-zA-Z0-9]+$/;
+    if (
+      typeof caseId !== "string" || !casePattern.test(caseId) ||
+      typeof paymentId !== "string" || !/^pay_[a-zA-Z0-9]+$/.test(paymentId)
+    ) {
+      throw new RequestError(
+        400,
+        "Invalid Razorpay payment review identifiers.",
+      );
+    }
+
+    const path = kind === "refund"
+      ? `payments/${paymentId}/refunds/${caseId}`
+      : `disputes/${caseId}`;
+    const review = await razorpay<PaymentReview>(path);
+    if (review.id !== caseId || review.payment_id !== paymentId) {
+      throw new RequestError(
+        409,
+        "Razorpay returned a different payment review.",
+      );
+    }
+    if (review.currency !== "INR") return;
+    if (!Number.isSafeInteger(review.amount) || review.amount <= 0) {
+      throw new RequestError(
+        409,
+        "Razorpay returned an invalid review amount.",
+      );
+    }
+    if (kind === "refund" && review.status !== "processed") {
+      throw new RequestError(409, "Razorpay has not confirmed the refund.");
+    }
+    // A won event can arrive before an older dispute event. The provider's
+    // current state is authoritative, and an existing hold needs reconciliation.
+    if (kind === "dispute" && review.status === "won") return;
+
+    await rpc("record_payment_review", {
+      p_mode: mode,
+      p_case: caseId,
+      p_payment: paymentId,
+      p_amount: review.amount,
+    });
+  }
+
   return {
-    mode: checkoutMode,
+    mode: configuredSecrets ? mode : null,
     async shop(user: string) {
-      if (!checkoutMode) {
-        return { mode: null, packs: [], orders: [] };
+      if (!configuredSecrets) {
+        return { mode: null, checkoutEnabled: false, packs: [], orders: [] };
       }
       const catalog = await rpc("shop", {
         p_user: user,
-        p_mode: checkoutMode,
+        p_mode: mode,
       }) as object;
-      return { ...catalog, mode: checkoutMode };
+      return { ...catalog, mode, checkoutEnabled: !!checkoutMode };
     },
 
     async start(user: string, code: unknown) {
@@ -136,6 +211,12 @@ export function createCheckout(
       }
       if (order.status === "unknown_pack") {
         throw new RequestError(400, "Choose an available pack.");
+      }
+      if (order.status === "payment_review") {
+        throw new RequestError(
+          403,
+          "Checkout is paused while a payment is under review.",
+        );
       }
       if (order.status !== "create") {
         throw new RequestError(
@@ -180,7 +261,7 @@ export function createCheckout(
     },
 
     async webhook(req: Request) {
-      if (!mode || !keySecret || !webhookSecret) {
+      if (!mode || !configuredSecrets || !webhookSecret) {
         throw new RequestError(503, "Checkout is unavailable.");
       }
       const raw = await readBytes(req, 64 * 1024);
@@ -199,6 +280,17 @@ export function createCheckout(
         event = JSON.parse(new TextDecoder().decode(raw));
       } catch {
         throw new RequestError(400, "Invalid Razorpay event.");
+      }
+      if (merchant && event?.account_id !== merchant) {
+        throw new RequestError(403, "Razorpay merchant did not match.");
+      }
+      if (event?.event === "refund.processed") {
+        await reviewPayment("refund", event.payload?.refund?.entity);
+        return { received: true };
+      }
+      if (disputeEvents.has(event?.event)) {
+        await reviewPayment("dispute", event.payload?.dispute?.entity);
+        return { received: true };
       }
       if (event?.event !== "payment_link.paid") return { received: true };
 
@@ -261,9 +353,10 @@ export function createCheckout(
         p_mode: mode,
       });
       if (
-        !["credited", "duplicate", "test_paid", "unknown"].includes(
-          String(applied),
-        )
+        !["credited", "duplicate", "test_paid", "unknown", "payment_review"]
+          .includes(
+            String(applied),
+          )
       ) {
         throw new RequestError(
           409,

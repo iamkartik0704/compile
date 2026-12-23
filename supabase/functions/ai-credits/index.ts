@@ -46,8 +46,8 @@ export function createHandler(
 ) {
   const supabase = env("SUPABASE_URL")?.replace(/\/$/, "");
   const serviceRole = env("SUPABASE_SERVICE_ROLE_KEY");
-  const providerKey = env("OPENAI_API_KEY");
-  const model = env("COMPILE_CREDIT_MODEL");
+  const providerKey = env("OPENAI_API_KEY")?.trim();
+  const model = env("COMPILE_CREDIT_MODEL")?.trim();
 
   async function rpc(name: string, data: object) {
     const result = await request(
@@ -86,7 +86,7 @@ export function createHandler(
     });
   }
 
-  const checkout = createCheckout(env, request, rpc);
+  const checkout = createCheckout(env, request, rpc, !!providerKey && !!model);
   return async (req: Request) => {
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: cors });
@@ -146,6 +146,12 @@ export function createHandler(
         throw new RequestError(503, "Compile-hosted AI is unavailable.");
       }
       const admission = await rpc("admit", account);
+      if (admission === -2) {
+        throw new RequestError(
+          403,
+          "Compile-hosted AI is paused while a payment is under review.",
+        );
+      }
       if (admission === 0) {
         throw new RequestError(
           402,
@@ -187,6 +193,12 @@ export function createHandler(
         p_input: tokens,
         p_output: maxOutputTokens,
       });
+      if (outputLimit === -2) {
+        throw new RequestError(
+          403,
+          "Compile-hosted AI is paused while a payment is under review.",
+        );
+      }
       if (outputLimit === -1) {
         throw new RequestError(
           429,

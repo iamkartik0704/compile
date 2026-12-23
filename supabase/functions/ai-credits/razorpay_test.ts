@@ -4,6 +4,16 @@ const order = "eaf33d39-f43e-41d1-a804-5ff452817c34";
 const user = "10000000-0000-0000-0000-000000000000";
 const link = "plink_Pack";
 const payment = "pay_Pack";
+const merchant = "acc_Compile";
+const webhookSecret = "compile-test-webhook-secret-for-fixtures";
+const refund = {
+  id: "rfnd_Pack",
+  payment_id: payment,
+  amount: 1000,
+  currency: "INR",
+  status: "processed",
+};
+const dispute = { ...refund, id: "disp_Pack", status: "lost" };
 const url = "https://rzp.io/rzp/sample";
 const paid = {
   id: link,
@@ -40,6 +50,10 @@ function fixture({
   paymentProof = captured,
   shortURL = url,
   fulfillment = "test_paid",
+  refundProof = refund,
+  disputeProof = dispute,
+  merchantId = merchant,
+  hostedAIConfigured = true,
 }: {
   mode?: string;
   allowLive?: string;
@@ -47,6 +61,10 @@ function fixture({
   paymentProof?: typeof captured;
   shortURL?: string;
   fulfillment?: string;
+  refundProof?: typeof refund;
+  disputeProof?: typeof dispute;
+  merchantId?: string;
+  hostedAIConfigured?: boolean;
 } = {}) {
   const calls: { path: string; data: Record<string, unknown> }[] = [];
   const env: Record<string, string | undefined> = {
@@ -56,7 +74,10 @@ function fixture({
     COMPILE_RAZORPAY_ALLOW_LIVE: allowLive,
     RAZORPAY_KEY_ID: `rzp_${mode}_fake`,
     RAZORPAY_KEY_SECRET: "key-secret",
-    RAZORPAY_WEBHOOK_SECRET: "webhook-secret",
+    RAZORPAY_WEBHOOK_SECRET: webhookSecret,
+    RAZORPAY_ACCOUNT_ID: merchantId,
+    OPENAI_API_KEY: hostedAIConfigured ? "test-provider-key" : undefined,
+    COMPILE_CREDIT_MODEL: hostedAIConfigured ? "test-model" : undefined,
   };
   const fetchMock: typeof fetch = async (input, init) => {
     const path = new URL(String(input)).pathname;
@@ -92,6 +113,12 @@ function fixture({
         return Response.json(proof);
       case "/v1/payments/" + payment:
         return Response.json(paymentProof);
+      case `/v1/payments/${payment}/refunds/${refund.id}`:
+        return Response.json(refundProof);
+      case "/v1/disputes/" + dispute.id:
+        return Response.json(disputeProof);
+      case "/rest/v1/rpc/compile_credit_record_payment_review":
+        return Response.json(null);
       case "/rest/v1/rpc/compile_credit_bind_checkout":
         return Response.json(true);
       case "/rest/v1/rpc/compile_credit_complete_checkout":
@@ -118,19 +145,26 @@ function fixture({
         }),
       ),
     webhook: async (
-      { tamper = false, eventName = "payment_link.paid" } = {},
+      {
+        tamper = false,
+        eventName = "payment_link.paid",
+        account = merchant,
+      } = {},
     ) => {
       const body = JSON.stringify({
         event: eventName,
+        account_id: account,
         payload: {
           payment_link: { entity: { id: link, reference_id: order } },
           payment: { entity: { id: payment } },
+          refund: { entity: { id: refund.id, payment_id: payment } },
+          dispute: { entity: { id: dispute.id, payment_id: payment } },
         },
       });
       const text = new TextEncoder();
       const hmac = await crypto.subtle.importKey(
         "raw",
-        text.encode("webhook-secret"),
+        text.encode(webhookSecret),
         {
           name: "HMAC",
           hash: "SHA-256",
@@ -236,4 +270,82 @@ Deno.test("incorrect payment evidence cannot reach fulfillment", async () => {
     equal((await webhook()).status, 409);
     equal(calls.length, 1);
   }
+});
+
+Deno.test("payment reviews require verified provider evidence even while checkout is paused", async () => {
+  const { webhook, calls } = fixture({ mode: "live" });
+  equal(
+    (await webhook({ eventName: "refund.processed", tamper: true })).status,
+    401,
+  );
+  equal((await webhook({ account: "acc_Other" })).status, 403);
+  equal(calls.length, 0);
+  for (
+    const [eventName, caseId, path] of [
+      [
+        "refund.processed",
+        refund.id,
+        `/v1/payments/${payment}/refunds/${refund.id}`,
+      ],
+      ["payment.dispute.created", dispute.id, "/v1/disputes/" + dispute.id],
+    ]
+  ) {
+    equal((await webhook({ eventName })).status, 200);
+    equal(calls.at(-2)?.path, path);
+    equal(calls.at(-1), {
+      path: "/rest/v1/rpc/compile_credit_record_payment_review",
+      data: {
+        p_mode: "live",
+        p_case: caseId,
+        p_payment: payment,
+        p_amount: 1000,
+      },
+    });
+  }
+});
+
+Deno.test("unprocessed refunds, mismatched disputes and stale dispute events cannot create a hold", async () => {
+  const pending = fixture({ refundProof: { ...refund, status: "pending" } });
+  equal((await pending.webhook({ eventName: "refund.processed" })).status, 409);
+  equal(pending.calls.length, 1);
+  const mismatch = fixture({
+    disputeProof: { ...dispute, payment_id: "pay_Other" },
+  });
+  equal(
+    (await mismatch.webhook({ eventName: "payment.dispute.lost" })).status,
+    409,
+  );
+  equal(mismatch.calls.length, 1);
+  const won = fixture({ disputeProof: { ...dispute, status: "won" } });
+  equal(
+    (await won.webhook({ eventName: "payment.dispute.created" })).status,
+    200,
+  );
+  equal(won.calls.length, 1);
+});
+
+Deno.test("live checkout requires the merchant ID and acknowledges payments withheld for review", async () => {
+  const incomplete = fixture({
+    mode: "live",
+    allowLive: "true",
+    merchantId: "",
+  });
+  equal((await incomplete.checkout()).status, 503);
+  equal((await incomplete.webhook()).status, 503);
+  const held = fixture({ mode: "live", fulfillment: "payment_review" });
+  equal((await held.webhook()).status, 200);
+});
+
+Deno.test("missing hosted AI configuration pauses live sales without stopping paid webhooks or test checkout", async () => {
+  const live = fixture({
+    mode: "live",
+    allowLive: "true",
+    hostedAIConfigured: false,
+    fulfillment: "credited",
+  });
+  equal((await live.checkout()).status, 503);
+  equal(live.calls.map((call) => call.path), ["/auth/v1/user"]);
+  equal((await live.webhook()).status, 200);
+  const test = fixture({ hostedAIConfigured: false });
+  equal((await test.checkout()).status, 200);
 });

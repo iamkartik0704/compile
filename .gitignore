@@ -35,6 +35,7 @@ resources/llvm-*/
 .env.production.local
 .env.*
 !.env.example
+/supabase/.temp/
 
 # AI/Editor configuration
 .claude/

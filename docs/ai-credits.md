@@ -4,9 +4,9 @@ Compile-hosted requests use a balance tied to the signed-in Supabase account. Th
 
 ## Configure a pilot
 
-1. Apply `supabase/migrations/20261223000000_ai_token_credits.sql` to the Supabase project used for Compile sign-in.
+1. Apply all migrations in `supabase/migrations` in filename order to the Supabase project used for Compile sign-in.
 2. Set `OPENAI_API_KEY` and `COMPILE_CREDIT_MODEL` as Edge Function secrets. Choose a text model that supports both the Responses and input-token-count endpoints. Deploy the `ai-credits` Edge Function from this repository. The function validates the signed-in user with Supabase Auth before using the server-only service role.
-3. Set the desktop build’s public values `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_COMPILE_AI_CREDITS=true`. Keep the provider key and Supabase service-role key on the server. The desktop route accepts standard Supabase cloud URLs and loopback URLs for development.
+3. Set the desktop build’s public values `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_COMPILE_AI_CREDITS=true`. GitHub Actions reads these from its build variables. Keep the provider key and Supabase service-role key on the server. The desktop route accepts standard Supabase cloud URLs and loopback URLs for development.
 4. Open Compile, sign in, and choose **Compile AI (credits)** in the AI model picker. The composer shows the available token balance. The hosted model supports text prompts, including Workspace task and CI Replay context. Hosted replies appear after the provider reports usage and the server settles the request. Use a personally configured provider for image attachments.
 
 Deployment references
@@ -29,13 +29,40 @@ The desktop model picker exposes **Get tokens** to signed-in users when checkout
 
    - `COMPILE_RAZORPAY_MODE=test`
    - `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` from Razorpay Test Mode
-   - `RAZORPAY_WEBHOOK_SECRET` to a separate secret you also configure in Razorpay
+   - `RAZORPAY_WEBHOOK_SECRET` to a separate randomly generated secret you also configure in Razorpay
+   - `RAZORPAY_ACCOUNT_ID` to the merchant account ID (`acc_…`). Required in Live Mode.
 
-3. Apply the Razorpay pack migration after the credit ledger migration, then deploy the updated `ai-credits` function.
-4. In Razorpay Test Mode register `https://<project-ref>.supabase.co/functions/v1/ai-credits/razorpay-webhook` for **payment_link.paid**. Use the webhook secret from step 2. The function verifies the original signed request and checks that the payment link and its captured, unrefunded payment match before recording the outcome. [Payment Link events](https://razorpay.com/docs/webhooks/payment-links/) · [Webhook signature verification](https://razorpay.com/docs/webhooks/validate-test/) · [Fetch a payment](https://razorpay.com/docs/api/payments/fetch-with-id/)
+3. Use a staging Supabase project, apply the same migrations, and deploy the updated `ai-credits` function with test credentials.
+4. In Razorpay Test Mode register `https://<project-ref>.supabase.co/functions/v1/ai-credits/razorpay-webhook` for `payment_link.paid`, `refund.processed`, and `payment.dispute.created`, `payment.dispute.under_review`, `payment.dispute.action_required`, `payment.dispute.won`, `payment.dispute.lost`, and `payment.dispute.closed`. Use the webhook secret from step 2 and configure Razorpay’s webhook alert email. Compile verifies the raw signature and checks the link and its captured, unrefunded payment before fulfillment. [Payment Link events](https://razorpay.com/docs/webhooks/payment-links/) · [Webhook signature verification](https://razorpay.com/docs/webhooks/validate-test/) · [Refund events](https://razorpay.com/docs/webhooks/refunds/) · [Dispute events](https://razorpay.com/docs/webhooks/disputes/)
 5. In a credit-enabled Compile build, sign in, choose **Compile AI (credits)**, and buy a pack. Complete a Razorpay test payment in the browser. Return to **Get tokens** and wait for **Test payment confirmed**. Test payments leave the spendable token balance unchanged.
+6. Verify delivery in the Razorpay Dashboard. Resend the paid event, then process a test refund. Confirm there is one checkout and one refund review. Check that the review appears in **Get tokens** and that the test purchase has no spendable grant. Exercise the dispute events supported in Test Mode. [Razorpay dispute testing](https://razorpay.com/docs/payments/disputes/test-integration/)
 
-Live checkout stays disabled until the account uses live credentials, `COMPILE_RAZORPAY_MODE=live`, and `COMPILE_RAZORPAY_ALLOW_LIVE=true`. Register the webhook in Razorpay Live Mode with a separate secret. In live mode a verified full payment credits the originally quoted allowance once. You can pause new checkout links by turning off the allow-live flag while keeping the live webhook configured for existing links. The integration currently handles successful payments only. Refunds and disputes require manual handling.
+## Go live
+
+Complete Razorpay merchant activation and the staging checks first. In the production Supabase project, set the live API keys, merchant account ID, a separate random webhook secret of at least 32 characters, and `COMPILE_RAZORPAY_MODE=live`. Register the live webhook for the same events. Configure the production AI provider and verify a funded pilot account can generate a response and settle the reported usage. Verify that the desktop build exposes **Get tokens**. Keep `COMPILE_RAZORPAY_ALLOW_LIVE` off until these checks pass, then set it to `true`. Live checkout requires `OPENAI_API_KEY` and `COMPILE_CREDIT_MODEL`; webhook processing continues if checkout is paused. A verified full live payment credits its original allowance once. [Razorpay merchant activation](https://razorpay.com/docs/payments/set-up/)
+
+To pause new sales, turn off `COMPILE_RAZORPAY_ALLOW_LIVE`. Keep the live webhook and credentials in place so already-issued payment links can settle. Outstanding links remain valid until they expire or are cancelled in Razorpay.
+
+## Payment reviews
+
+Compile fetches refund and dispute evidence from Razorpay before recording a case. An unresolved case on a live purchase pauses new checkouts and new hosted AI requests for that account. In-flight requests can settle normally. If the case arrives first, the paid webhook records the checkout but withholds the grant. Repeated delivery does not create another hold or grant. Test cases appear in order history and never pause a live balance.
+
+Use the Razorpay Dashboard to reconcile the original payment, refund, and dispute status. Monitor open cases from the privileged SQL editor and act on dispute deadlines in Razorpay.
+
+```sql
+select r.case_id, r.payment_id, r.amount as paise, r.recorded_at,
+       c.id as checkout_id, c.user_id, c.tokens as quoted_tokens,
+       g.tokens as granted_tokens
+from compile_credits.payment_reviews r
+left join compile_credits.checkouts c
+  on c.mode = r.mode and c.payment_id = r.payment_id
+left join compile_credits.grants g
+  on g.reference = 'razorpay:' || r.payment_id and g.user_id = c.user_id
+where r.mode = 'live' and r.resolved_at is null
+order by r.recorded_at;
+```
+
+Only a database operator can release a hold. Reconcile any granted tokens against the net payment first, including tokens already spent. Record the outcome in `resolution` and set `resolved_at` in the same transaction as any wallet adjustment. Keep the hold open if the balance or provider outcome remains unresolved. If a withheld payment still qualifies for full credits after review, resend its original paid event. The function will fetch current payment details before it fulfills the order.
 
 ## Manual fulfillment
 

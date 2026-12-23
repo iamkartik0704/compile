@@ -39,7 +39,8 @@ function CreditShop({ refreshBalance }) {
     return () => { active = false; clearInterval(timer) }
   }, [open, revision])
 
-  const completed = shop?.orders.find(order => order.paid_at)?.id
+  const completed = shop?.orders.filter(order => order.paid_at)
+    .map(order => `${order.id}:${order.credited}`).join(',')
   useEffect(() => {
     if (completed) refreshBalance()
   }, [completed, refreshBalance])
@@ -69,18 +70,30 @@ function CreditShop({ refreshBalance }) {
           <small>One-time packs. Checkout opens in your browser.</small>
           {catalogError && <small className="ai-credit-error" role="status">Couldn’t load token packs. Retrying…</small>}
           {!shop && !catalogError && <small role="status">Checking available packs…</small>}
+          {shop?.paymentReview && (
+            <small className="ai-credit-error" role="status">
+              Checkout and Compile-hosted AI are paused while a payment is under review.
+            </small>
+          )}
+          {shop?.checkoutEnabled === false && !shop.paymentReview && (
+            <small role="status">New purchases are paused.</small>
+          )}
           {shop?.packs.map(pack => (
             <div key={pack.code} className="ai-credit-pack">
               <div><strong>{pack.label}</strong><small>{pack.tokens.toLocaleString()} tokens</small></div>
-              <button type="button" onClick={() => buy(pack.code)} disabled={!!buying}>
+              <button type="button" onClick={() => buy(pack.code)}
+                disabled={!!buying || shop.paymentReview || shop.checkoutEnabled === false}>
                 {buying === pack.code ? 'Opening…' : `Buy for ${rupees.format(pack.paise / 100)}`}
               </button>
             </div>
           ))}
           {shop?.mode === 'test' && <small>Test checkout. Test payments don’t add spendable credits.</small>}
-          {shop?.orders.map(order => order.paid_at ? (
+          {shop?.orders.map(order => order.payment_review ? (
+            <small key={order.id} role="status">Payment under review · {rupees.format(order.amount / 100)}</small>
+          ) : order.paid_at ? (
             <small key={order.id} role="status">
-              {order.mode === 'test' ? 'Test payment confirmed' : `${order.tokens.toLocaleString()} tokens added`}
+              {order.mode === 'test' ? 'Test payment confirmed' : order.credited === false
+                ? 'Payment confirmed · awaiting credits' : `${order.tokens.toLocaleString()} tokens added`}
             </small>
           ) : order.link_url ? (
             <div key={order.id} className="ai-credit-pack">
