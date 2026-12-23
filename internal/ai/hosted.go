@@ -42,9 +42,10 @@ func (c *Client) callHosted(ctx context.Context, prompt string, cfg PromptConfig
 	}
 	endpoint.Path = "/functions/v1/ai-credits"
 	payload, err := json.Marshal(struct {
-		Action string `json:"action"`
-		Prompt string `json:"prompt"`
-	}{Action: "generate", Prompt: prompt})
+		Action        string `json:"action"`
+		Prompt        string `json:"prompt"`
+		WorkspaceStep bool   `json:"workspaceStep,omitempty"`
+	}{Action: "generate", Prompt: prompt, WorkspaceStep: cfg.workspaceStep})
 	if err != nil || len(payload) > 512<<10 {
 		return errors.New("the hosted AI prompt is too large")
 	}

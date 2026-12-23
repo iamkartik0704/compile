@@ -130,6 +130,7 @@ Deno.test("the open-model gateway counts and generates with its own key and outp
     action: "generate",
     prompt: "hi",
     origin: "https://ignored.example",
+    workspaceStep: true,
   });
   equal(result.status, 200);
   equal(await result.json(), { text: "Hello", charged: 47 });
@@ -138,6 +139,8 @@ Deno.test("the open-model gateway counts and generates with its own key and outp
     equal(call.origin, "https://inference.example.com");
     equal(call.authorization, "Bearer gateway-test-key");
     equal(call.redirect, "error");
+    equal(call.data.text, { format: { type: "json_object" } });
+    equal(call.data.temperature, 0);
   }
 });
 

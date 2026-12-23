@@ -198,7 +198,18 @@ export function createHandler(
       }
 
       // Count the same request that will run, including format overhead.
-      const input = { model, input: data.prompt, truncation: "disabled" };
+      const input = {
+        model,
+        input: data.prompt,
+        truncation: "disabled",
+        ...(inference.origin !== "https://api.openai.com" &&
+            data.workspaceStep === true
+          ? {
+            text: { format: { type: "json_object" } },
+            temperature: 0,
+          }
+          : {}),
+      };
       const count = await provider("/input_tokens", input, 12_000);
       if (!count.ok) {
         if (count.status === 400 || count.status === 413) {

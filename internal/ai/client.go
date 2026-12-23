@@ -35,12 +35,13 @@ type CustomConfig struct {
 }
 
 type PromptConfig struct {
-	Model        string        `json:"model,omitempty"`
-	Provider     string        `json:"provider,omitempty"`
-	EmitEvent    string        `json:"emitEvent,omitempty"`
-	Images       []string      `json:"images,omitempty"`
-	CustomConfig *CustomConfig `json:"customConfig,omitempty"`
-	Hosted       *HostedConfig `json:"hosted,omitempty"`
+	Model         string        `json:"model,omitempty"`
+	Provider      string        `json:"provider,omitempty"`
+	EmitEvent     string        `json:"emitEvent,omitempty"`
+	Images        []string      `json:"images,omitempty"`
+	CustomConfig  *CustomConfig `json:"customConfig,omitempty"`
+	Hosted        *HostedConfig `json:"hosted,omitempty"`
+	workspaceStep bool
 }
 
 type PromptResult struct {
@@ -291,6 +292,7 @@ func (c *Client) CompleteWorkspaceStep(ctx context.Context, prompt string, cfg P
 		model = c.ResolveAutoMode(prompt)
 	}
 	cfg.Images = nil
+	cfg.workspaceStep = true
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var output strings.Builder
