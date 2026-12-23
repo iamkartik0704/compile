@@ -342,15 +342,17 @@ export function createHandler(
 
       const reply: ModelResponse = await generated.json();
       const used = reply.usage?.total_tokens;
-      if (typeof used !== "number" || !Number.isSafeInteger(used) || used < 0) {
-        // Keep the hold temporarily on unknown usage, then release it automatically.
+      if (
+        typeof used !== "number" || !Number.isSafeInteger(used) ||
+        used <= 0 || used > tokens + outputLimit
+      ) {
+        await settle(0);
         throw new RequestError(
           502,
           "The hosted model did not report usable token usage.",
         );
       }
-      const charged = Math.min(used, tokens + outputLimit);
-      await settle(charged);
+      await settle(used);
       const text = reply.output?.filter((item) => item.type === "message")
         .flatMap((item) => item.content ?? [])
         .map((part) =>
@@ -367,7 +369,7 @@ export function createHandler(
           "The hosted model returned no text. Any reported token usage was recorded.",
         );
       }
-      return json({ text, charged });
+      return json({ text, charged: used });
     } catch (error) {
       if (error instanceof RequestError) {
         return json({ error: error.message }, error.status);

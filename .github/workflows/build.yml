@@ -25,6 +25,8 @@ jobs:
     name: Workflow and release policy
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      unsigned_release: ${{ steps.release_policy.outputs.unsigned_release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,13 +37,26 @@ jobs:
           go-version-file: go.mod
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
       - name: Verify release tag and main ancestry
+        id: release_policy
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
+        env:
+          APPROVED_UNSIGNED_TAG: ${{ vars.COMPILE_UNSIGNED_STABLE_TAG }}
+          CREDITS_ENABLED: ${{ vars.VITE_COMPILE_AI_CREDITS }}
+          SUPABASE_PROJECT_URL: ${{ vars.VITE_SUPABASE_URL }}
+          SUPABASE_PUBLIC_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v([2-9]|[1-9][0-9]+)\.[0-9]+\.[0-9]+$ ]]
           version=$(node -p 'require("./package.json").version')
           [[ "$GITHUB_REF_NAME" == "v$version" ]]
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          if [[ "$CREDITS_ENABLED" == true ]]; then
+            [[ "$SUPABASE_PROJECT_URL" =~ ^https://[a-z0-9]+\.supabase\.co/?$ ]]
+            [[ "$SUPABASE_PUBLIC_KEY" == sb_publishable_* ]]
+          fi
+          if [[ "$GITHUB_REF_NAME" == "$APPROVED_UNSIGNED_TAG" ]]; then
+            echo 'unsigned_release=true' >> "$GITHUB_OUTPUT"
+          fi
 
   linux:
     name: Linux packages and container smoke
@@ -99,7 +114,7 @@ jobs:
           - { runner: macos-15-intel, target: macos-amd64, output: 'output/macos-amd64/*.zip' }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
-    environment: ${{ startsWith(github.ref, 'refs/tags/') && 'release-signing' || 'desktop-ci' }}
+    environment: ${{ startsWith(github.ref, 'refs/tags/') && needs.policy.outputs.unsigned_release != 'true' && 'release-signing' || 'desktop-ci' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,11 +149,11 @@ jobs:
             choco install nsis --yes --no-progress
           }
       - name: Package Windows CI installer
-        if: runner.os == 'Windows' && !startsWith(github.ref, 'refs/tags/')
+        if: runner.os == 'Windows' && (!startsWith(github.ref, 'refs/tags/') || needs.policy.outputs.unsigned_release == 'true')
         shell: pwsh
         run: ./scripts/package-windows.ps1
       - name: Verify Windows CI installer
-        if: runner.os == 'Windows' && !startsWith(github.ref, 'refs/tags/')
+        if: runner.os == 'Windows' && (!startsWith(github.ref, 'refs/tags/') || needs.policy.outputs.unsigned_release == 'true')
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -156,7 +171,7 @@ jobs:
           if ($installed.DisplayVersion -ne $version) { throw "Unexpected registered app version." }
           Write-Output "Installed Compile $version from the x64 CI installer."
       - name: Sign and package Windows release
-        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/')
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/') && needs.policy.outputs.unsigned_release != 'true'
         shell: pwsh
         env:
           COMPILE_REQUIRE_WINDOWS_SIGNING: '1'
@@ -164,13 +179,13 @@ jobs:
           COMPILE_WINDOWS_PFX_PASSWORD: ${{ secrets.COMPILE_WINDOWS_PFX_PASSWORD }}
         run: ./scripts/package-windows.ps1
       - name: Package macOS CI app
-        if: runner.os == 'macOS' && !startsWith(github.ref, 'refs/tags/')
+        if: runner.os == 'macOS' && (!startsWith(github.ref, 'refs/tags/') || needs.policy.outputs.unsigned_release == 'true')
         run: bash scripts/package-macos.sh
       - name: Install and launch macOS CI app
-        if: runner.os == 'macOS' && !startsWith(github.ref, 'refs/tags/')
+        if: runner.os == 'macOS' && (!startsWith(github.ref, 'refs/tags/') || needs.policy.outputs.unsigned_release == 'true')
         run: bash scripts/smoke-macos-install.sh
       - name: Sign and notarize macOS release
-        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/')
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/') && needs.policy.outputs.unsigned_release != 'true'
         env:
           COMPILE_REQUIRE_MAC_SIGNING: '1'
           MAC_SIGNING_IDENTITY: ${{ secrets.MAC_SIGNING_IDENTITY }}
@@ -216,9 +231,9 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Assemble signed release draft
+    name: Assemble release draft
     if: startsWith(github.ref, 'refs/tags/') && github.event_name == 'push'
-    needs: [linux, desktop]
+    needs: [policy, linux, desktop]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: github-release
@@ -233,6 +248,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          UNSIGNED_RELEASE: ${{ needs.policy.outputs.unsigned_release }}
         run: |
           cd release-assets
           version="${GITHUB_REF_NAME#v}"
@@ -242,6 +258,10 @@ jobs:
                  "compile-linux-amd64-$version.deb"
                  "compile-linux-amd64-$version.tar.gz")
           sha256sum "${files[@]}" > SHA256SUMS.txt
+          notes=()
+          if [[ "$UNSIGNED_RELEASE" == true ]]; then
+            notes=(--notes 'The Windows installer is unsigned and SmartScreen may warn or block it. The macOS apps are ad hoc signed and are not notarized by Apple. Follow your device security policy and verify downloads against SHA256SUMS.txt.')
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes \
+            --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes "${notes[@]}" \
             "${files[@]}" SHA256SUMS.txt

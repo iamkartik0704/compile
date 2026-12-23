@@ -133,6 +133,8 @@ function CreditShop({ refreshBalance, starterCouponEnabled }) {
           {starterCouponEnabled && !shop?.paymentReview && <StarterCoupon refreshBalance={refreshBalance} />}
           {shop?.orders.map(order => order.payment_review ? (
             <small key={order.id} role="status">Payment under review · {rupees.format(order.amount / 100)}</small>
+          ) : order.provider_refunded_amount > 0 ? (
+            <small key={order.id} role="status">Refunded · {rupees.format(order.provider_refunded_amount / 100)}</small>
           ) : order.paid_at ? (
             <small key={order.id} role="status">
               {order.mode === 'test' ? 'Test payment confirmed' : order.credited === false

@@ -92,7 +92,7 @@ For the first public Wails release from this workflow:
 3. Update `package.json` and its lockfile together. Use a fresh stable version such as `2.0.1` because the `v2.0.0` tag already exists. Tag a reviewed commit contained in `main`. The workflow validates the tag, signs the Windows app and installer, notarizes and staples each Mac app, then creates a GitHub draft with checksums. After testing the installers and reviewing the checksums, publish the draft.
 4. The desktop updater opens release downloads in the system browser. Retain the last known-good release and prefer a new higher-version fix if a release must be replaced.
 
-When publisher credentials are unavailable, publish verified desktop CI artifacts as a GitHub prerelease. Use the matching `v<version>-preview` tag on the tested `main` commit, label the unsigned Windows installer and non-notarized Mac ZIPs, and attach SHA-256 checksums for every package. The desktop updater continues to offer stable releases.
+When publisher credentials are unavailable, a maintainer can approve unsigned stable packages for one exact tag by setting the repository variable `COMPILE_UNSIGNED_STABLE_TAG` to that tag before creating it. The workflow keeps the normal signing requirement for other tags, smoke-tests the approved unsigned packages, and includes the signing limitations in the release draft. Verify all packages and their checksums before publishing. Keep the same signing notices beside the website downloads. The existing preview process remains available for testing.
 
 ## Reproduce a CI test failure
 
