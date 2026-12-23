@@ -13,7 +13,49 @@ function openCheckout(address) {
   return window.api.openUrl(url.href)
 }
 
-function CreditShop({ refreshBalance }) {
+function StarterCoupon({ refreshBalance }) {
+  const [code, setCode] = useState('')
+  const [pending, setPending] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+
+  const redeem = async (event) => {
+    event.preventDefault()
+    if (pending || !code.trim()) return
+    setPending(true)
+    setError('')
+    try {
+      const result = await requestCredits({ action: 'redeem_starter', code: code.trim() })
+      setCode('')
+      setNotice(result.status === 'already_redeemed'
+        ? 'This account has already redeemed the Starter coupon.'
+        : `${result.tokens.toLocaleString()} tokens added to your balance.`)
+      refreshBalance()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <form className="ai-credit-coupon" onSubmit={redeem}>
+      <label htmlFor="starter-coupon">Starter coupon</label>
+      <small>One free Starter pack per account.</small>
+      <div className="ai-credit-coupon-entry">
+        <input id="starter-coupon" value={code} onChange={event => setCode(event.target.value)}
+          autoComplete="off" spellCheck={false} maxLength={32} disabled={pending || !!notice} />
+        <button type="submit" disabled={pending || !code.trim() || !!notice}>
+          {pending ? 'Redeeming…' : 'Redeem'}
+        </button>
+      </div>
+      {notice && <small role="status">{notice}</small>}
+      {error && <small className="ai-credit-error" role="alert">{error}</small>}
+    </form>
+  )
+}
+
+function CreditShop({ refreshBalance, starterCouponEnabled }) {
   const [open, setOpen] = useState(false)
   const [shop, setShop] = useState(null)
   const [catalogError, setCatalogError] = useState(false)
@@ -67,7 +109,7 @@ function CreditShop({ refreshBalance }) {
       <summary>Get tokens</summary>
       {open && (
         <div className="ai-credit-packs">
-          <small>One-time packs. Checkout opens in your browser.</small>
+          {shop?.mode && <small>One-time packs. Checkout opens in your browser.</small>}
           {catalogError && <small className="ai-credit-error" role="status">Couldn’t load token packs. Retrying…</small>}
           {!shop && !catalogError && <small role="status">Checking available packs…</small>}
           {shop?.paymentReview && (
@@ -75,7 +117,7 @@ function CreditShop({ refreshBalance }) {
               Checkout and Compile-hosted AI are paused while a payment is under review.
             </small>
           )}
-          {shop?.checkoutEnabled === false && !shop.paymentReview && (
+          {shop?.mode && shop.checkoutEnabled === false && !shop.paymentReview && (
             <small role="status">New purchases are paused.</small>
           )}
           {shop?.packs.map(pack => (
@@ -88,6 +130,7 @@ function CreditShop({ refreshBalance }) {
             </div>
           ))}
           {shop?.mode === 'test' && <small>Test checkout. Test payments don’t add spendable credits.</small>}
+          {starterCouponEnabled && !shop?.paymentReview && <StarterCoupon refreshBalance={refreshBalance} />}
           {shop?.orders.map(order => order.payment_review ? (
             <small key={order.id} role="status">Payment under review · {rupees.format(order.amount / 100)}</small>
           ) : order.paid_at ? (
@@ -135,7 +178,9 @@ function CreditAccount({ busy }) {
         <span>{balanceError ? 'Balance unavailable' : balance
           ? `${balance.available.toLocaleString()} tokens available` : 'Checking balance…'}</span>
       </div>
-      {balance?.checkoutMode && <CreditShop refreshBalance={refreshBalance} />}
+      {(balance?.checkoutMode || balance?.starterCouponEnabled) && (
+        <CreditShop refreshBalance={refreshBalance} starterCouponEnabled={balance.starterCouponEnabled} />
+      )}
     </div>
   )
 }

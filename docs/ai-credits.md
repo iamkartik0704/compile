@@ -51,6 +51,12 @@ Complete Razorpay merchant activation and the staging checks first. In the produ
 
 To pause new sales, turn off `COMPILE_RAZORPAY_ALLOW_LIVE`. Keep the live webhook and credentials in place so already-issued payment links can settle. Outstanding links remain valid until they expire or are cancelled in Razorpay.
 
+## Starter coupon
+
+Set `COMPILE_STARTER_COUPON_CODE` as an Edge Function secret to enable a free Starter pack. Codes use 6–32 ASCII letters, numbers, or hyphens and are case-insensitive. Use a separate code in staging. Configure working hosted inference before publishing the production code, even when paid checkout is paused.
+
+In Compile, sign in with a verified email, choose **Compile AI (credits)** and open **Get tokens**. Enter the code under **Starter coupon** and select **Redeem**. The wallet receives the Starter pack's 100,000 tokens once for the lifetime of the account. The coupon grants tokens directly without a Razorpay order. Removing the code pauses new redemptions. Rotating it preserves past redemptions.
+
 ## Payment reviews
 
 Compile fetches refund and dispute evidence from Razorpay before recording a case. An unresolved case on a live purchase pauses new checkouts and new hosted AI requests for that account. In-flight requests can settle normally. If the case arrives first, the paid webhook records the checkout but withholds the grant. Repeated delivery does not create another hold or grant. Test cases appear in order history and never pause a live balance.
