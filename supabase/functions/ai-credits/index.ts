@@ -122,6 +122,16 @@ export function createHandler(
     request,
     rpc,
     hostedAIConfigured,
+    async () => {
+      const ready = await provider("/input_tokens", {
+        model,
+        input: "Ready",
+        truncation: "disabled",
+      }, 5_000);
+      if (!ready.ok) return false;
+      const count = (await ready.json())?.input_tokens;
+      return Number.isSafeInteger(count) && count > 0;
+    },
   );
   return async (req: Request) => {
     if (req.method === "OPTIONS") {

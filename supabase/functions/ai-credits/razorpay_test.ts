@@ -54,6 +54,7 @@ function fixture({
   disputeProof = dispute,
   merchantId = merchant,
   hostedAIConfigured = true,
+  hostedAIReady = true,
 }: {
   mode?: string;
   allowLive?: string;
@@ -65,6 +66,7 @@ function fixture({
   disputeProof?: typeof dispute;
   merchantId?: string;
   hostedAIConfigured?: boolean;
+  hostedAIReady?: boolean;
 } = {}) {
   const calls: { path: string; data: Record<string, unknown> }[] = [];
   const env: Record<string, string | undefined> = {
@@ -103,6 +105,10 @@ function fixture({
           tokens: 100000,
           expires: 1819000000,
         });
+      case "/v1/responses/input_tokens":
+        return hostedAIReady
+          ? Response.json({ input_tokens: 10 })
+          : new Response(null, { status: 503 });
       case "/v1/payment_links":
         return Response.json({
           ...paid,
@@ -348,4 +354,22 @@ Deno.test("missing hosted AI configuration pauses live sales without stopping pa
   equal((await live.webhook()).status, 200);
   const test = fixture({ hostedAIConfigured: false });
   equal((await test.checkout()).status, 200);
+});
+
+Deno.test("a live inference outage blocks new payment links and leaves webhook handling available", async () => {
+  const { checkout, webhook, calls } = fixture({
+    mode: "live",
+    allowLive: "true",
+    hostedAIReady: false,
+    fulfillment: "credited",
+  });
+  equal((await checkout()).status, 503);
+  equal(calls.map(({ path }) => path), [
+    "/auth/v1/user",
+    "/rest/v1/rpc/compile_credit_start_checkout",
+    "/v1/responses/input_tokens",
+  ]);
+  equal((await webhook()).status, 200);
+  const recovered = fixture({ mode: "live", allowLive: "true" });
+  equal((await recovered.checkout()).status, 200);
 });

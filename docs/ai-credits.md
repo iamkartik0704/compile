@@ -49,7 +49,7 @@ The desktop model picker exposes **Get tokens** to signed-in users when checkout
 
 Complete Razorpay merchant activation and the staging checks first. In the production Supabase project, set the live API keys, merchant account ID, a separate random webhook secret of at least 32 characters, and `COMPILE_RAZORPAY_MODE=live`. Register the live webhook for the same events. Configure the production AI provider and verify a funded pilot account can generate a response and settle the reported usage. Verify that the desktop build exposes **Get tokens**. Keep `COMPILE_RAZORPAY_ALLOW_LIVE` off until these checks pass, then set it to `true`. Live checkout requires a configured inference credential and `COMPILE_CREDIT_MODEL`. Webhook processing continues if checkout is paused. A verified full live payment credits its original allowance once. [Razorpay merchant activation](https://razorpay.com/docs/payments/set-up/)
 
-To pause new sales, turn off `COMPILE_RAZORPAY_ALLOW_LIVE`. Keep the live webhook and credentials in place so already-issued payment links can settle. Outstanding links remain valid until they expire or are cancelled in Razorpay.
+Before creating a live payment link, the Edge Function checks that the configured model can count input tokens. If the provider is unavailable, new link creation pauses. To pause new sales manually, turn off `COMPILE_RAZORPAY_ALLOW_LIVE`. Keep the live webhook and credentials in place so already-issued payment links can settle. Outstanding links remain valid until they expire or are cancelled in Razorpay.
 
 ## Starter coupon
 
