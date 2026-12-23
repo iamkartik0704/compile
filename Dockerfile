@@ -11,7 +11,7 @@ ARG VITE_COMPILE_AI_CREDITS=false
 RUN VITE_SUPABASE_URL="$SUPABASE_PUBLIC_URL" VITE_SUPABASE_ANON_KEY="$SUPABASE_PUBLISHABLE_VALUE" \
     VITE_COMPILE_AI_CREDITS="$VITE_COMPILE_AI_CREDITS" npm run build
 
-FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS linux-build
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS linux-build
 ENV CGO_ENABLED=1 GOTOOLCHAIN=local
 RUN apt-get update \
  && apt-get install -y --no-install-recommends build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev \
