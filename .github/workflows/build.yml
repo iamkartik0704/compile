@@ -75,6 +75,13 @@ jobs:
       - run: node --test dev-fixtures/cpp-replay.test.mjs dev-fixtures/workbench-themes.test.mjs
       - name: Test the AI credits Edge Function
         run: npx --yes deno@2.9.10 test supabase/functions/ai-credits
+      - name: Test the metered inference Worker
+        working-directory: worker
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run test:integration
       - name: Build and smoke-test Linux desktop image
         env:
           SUPABASE_PUBLIC_URL: ${{ vars.VITE_SUPABASE_URL }}
