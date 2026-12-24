@@ -102,6 +102,10 @@ The reproduction CLI and GitHub Action capture CTest, Python unittest, Node.js, 
 
 Open the root of a Git repository you trust, configure an AI provider in Settings, and open **AI Agent → Workspace task**. Enter a coding task and choose a test runner and project directory. Compile searches saved repository files, prepares a patch, and tests the proposed snapshot before you inspect and apply the edits. [Runner setup and review](docs/workspace-agent.md).
 
+## Self-host the Qwen inference endpoint
+
+Run Qwen2.5-Coder on a Linux VM and expose it through a token-metered Cloudflare Worker. [VM and Worker deployment guide](worker/README.md).
+
 ## Workbench themes
 
 Open **Extensions → Installed → Themes** to see the five bundled theme extensions and their palettes. Choose **Use theme**, or open **Preferences: Color Theme** from the command palette to preview a theme with the arrow keys. Settings and Extensions both show the active theme, and Compile restores it when reopened.

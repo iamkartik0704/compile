@@ -1,0 +1,26 @@
+name = "compile-metered-inference"
+main = "src/index.ts"
+compatibility_date = "2026-12-24"
+workers_dev = true
+
+[vars]
+UPSTREAM_BASE_URL = "https://inference.example.com"
+UPSTREAM_MODE = "llama"
+MODEL = "qwen2.5-coder:7b"
+MAX_COMPLETION_TOKENS = "2048"
+UPSTREAM_CONTEXT_TOKENS = "8192"
+DEFAULT_DAILY_TOKEN_QUOTA = "100000"
+MAX_IN_FLIGHT = "2"
+INFERENCE_TIMEOUT_SECONDS = "150"
+
+[[kv_namespaces]]
+binding = "USERS_KV"
+id = "00000000000000000000000000000000"
+
+[[durable_objects.bindings]]
+name = "METER"
+class_name = "InferenceMeter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["InferenceMeter"]

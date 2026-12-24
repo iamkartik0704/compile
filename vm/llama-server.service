@@ -1,0 +1,40 @@
+[Unit]
+Description=Compile CPU inference with llama.cpp
+After=network.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=compile-llama
+Group=compile-llama
+Environment=OMP_NUM_THREADS=8
+Environment=OPENBLAS_NUM_THREADS=1
+ExecStart=/opt/compile-llama/current/bin/llama-server \
+  --model /var/lib/compile-llama/models/qwen2.5-coder-7b-instruct-q4_k_m.gguf \
+  --alias qwen2.5-coder:7b --host 127.0.0.1 --port 8080 \
+  -t 8 -tb 8 -np 2 -c 16384 --cont-batching \
+  -ctk q8_0 -ctv q8_0 --flash-attn on --no-kv-unified \
+  --no-context-shift --no-ui --no-slots
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+MemoryHigh=12G
+MemoryMax=14G
+TasksMax=128
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
