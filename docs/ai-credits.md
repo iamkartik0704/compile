@@ -23,6 +23,16 @@ Bind llama.cpp to a private interface and publish only the two required routes t
 
 The gateway also needs to support JSON object output for workspace tool calls. A temporary tunnel is suitable for synthetic staging tasks. Its hostname can change when the tunnel restarts. Update `COMPILE_INFERENCE_ORIGIN` after verifying the new URL rejects requests without a valid bearer token and returns the correct usage for an authenticated request. Use a stable, authenticated endpoint before serving customer traffic. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
 
+## Hosted model concurrency
+
+Apply the hosted inference concurrency migration before deploying the updated Edge Function. The function defaults to two concurrent hosted requests across all accounts. Set the server-side `COMPILE_AI_MAX_CONCURRENT` secret to a whole number from 1 to 16 only after measuring the configured provider. An invalid value disables hosted generation, new live checkout links, and new Starter coupon redemptions until you correct it. Existing payment webhooks still run.
+
+After checking the account, the function claims a shared Postgres slot before token counting or credit reservation. When all slots are in use it returns HTTP 503 with `code: inference_busy` and `Retry-After: 5`. Busy responses leave the token balance intact. A second in-flight request for the same account returns HTTP 429. This limit applies to Compile-hosted generation. Customer-owned model connections and checkout use their existing paths.
+
+The function releases the slot when it finishes. If a worker stops abruptly, the lease expires after three minutes and the next request can reclaim the slot. Credit reservation and settlement keep their existing recovery rules.
+
+Verify on the staging Supabase project with synthetic accounts and test credits. Send bursts of 1, 5, 10, 25, and 50 authenticated requests. Confirm that rejected requests retain their balance, completed requests settle the provider-reported usage, and a rejected account can retry after a slot opens. Record the latency of completed and busy requests separately.
+
 ## Razorpay test checkout
 
 The desktop model picker exposes **Get tokens** to signed-in users when checkout is configured. Packs are one-time purchases with no automatic renewal or expiry. Payments and prices are in INR.

@@ -110,7 +110,7 @@ jobs:
       matrix:
         include:
           - { runner: windows-2025, target: windows-amd64, output: 'output/windows/*.exe' }
-          - { runner: macos-15, target: macos-arm64, output: 'output/macos-arm64/*.zip' }
+          - { runner: macos-26, target: macos-arm64, output: 'output/macos-arm64/*.zip' }
           - { runner: macos-15-intel, target: macos-amd64, output: 'output/macos-amd64/*.zip' }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45

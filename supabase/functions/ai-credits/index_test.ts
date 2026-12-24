@@ -14,6 +14,10 @@ function fixture(
   options: {
     balance?: number;
     admission?: number;
+    capacity?: number;
+    configuredLimit?: string;
+    liveCheckout?: boolean;
+    countStatus?: number;
     output?: number;
     reply?: Response;
     inferenceOrigin?: string;
@@ -35,9 +39,20 @@ function fixture(
     SUPABASE_SERVICE_ROLE_KEY: "service-role-test",
     OPENAI_API_KEY: "provider-test",
     COMPILE_CREDIT_MODEL: "configured-model",
+    COMPILE_AI_MAX_CONCURRENT: options.configuredLimit,
     COMPILE_INFERENCE_ORIGIN: options.inferenceOrigin,
     COMPILE_INFERENCE_API_KEY: options.inferenceKey,
     COMPILE_STARTER_COUPON_CODE: options.couponCode,
+    ...(options.liveCheckout
+      ? {
+        COMPILE_RAZORPAY_MODE: "live",
+        COMPILE_RAZORPAY_ALLOW_LIVE: "true",
+        RAZORPAY_KEY_ID: "rzp_live_fixture",
+        RAZORPAY_KEY_SECRET: "fixture-key",
+        RAZORPAY_WEBHOOK_SECRET: "fixture-webhook-".repeat(3),
+        RAZORPAY_ACCOUNT_ID: "acc_fixture",
+      }
+      : {}),
   };
   const fetchMock: typeof fetch = async (input, init) => {
     const { pathname: path, origin } = new URL(String(input));
@@ -62,6 +77,8 @@ function fixture(
           : new Response(null, { status: 401 });
       case "/rest/v1/rpc/compile_credit_balance":
         return Response.json(options.balance ?? 5000);
+      case "/rest/v1/rpc/compile_credit_shop":
+        return Response.json({ packs: [], orders: [] });
       case "/rest/v1/rpc/compile_credit_redeem_starter":
         return Response.json(
           options.couponStatus
@@ -70,12 +87,18 @@ function fixture(
         );
       case "/rest/v1/rpc/compile_credit_admit":
         return Response.json(options.admission ?? 1);
+      case "/rest/v1/rpc/compile_credit_acquire_inference":
+        return Response.json(options.capacity ?? 1);
+      case "/rest/v1/rpc/compile_credit_release_inference":
+        return Response.json(true);
       case "/rest/v1/rpc/compile_credit_reserve":
         return Response.json(options.output ?? 100);
       case "/rest/v1/rpc/compile_credit_settle":
         return Response.json(true);
       case "/v1/responses/input_tokens":
-        return Response.json({ input_tokens: 38 });
+        return options.countStatus
+          ? new Response(null, { status: options.countStatus })
+          : Response.json({ input_tokens: 38 });
       case "/v1/responses":
         return options.reply ?? Response.json({
           usage: { total_tokens: 47 },
@@ -114,25 +137,33 @@ Deno.test("metering uses the authenticated account and server-side model", async
   equal(calls.map((call) => call.path), [
     "/auth/v1/user",
     "/rest/v1/rpc/compile_credit_admit",
+    "/rest/v1/rpc/compile_credit_acquire_inference",
     "/v1/responses/input_tokens",
     "/rest/v1/rpc/compile_credit_reserve",
     "/v1/responses",
     "/rest/v1/rpc/compile_credit_settle",
+    "/rest/v1/rpc/compile_credit_release_inference",
   ]);
-  equal(calls[3].data.p_user, user);
-  equal(calls[3].data.p_input, 38);
-  equal(calls[4].data, {
+  equal(calls[2].data, {
+    p_user: user,
+    p_request: calls[4].data.p_request,
+    p_limit: 2,
+  });
+  equal(calls[4].data.p_user, user);
+  equal(calls[4].data.p_input, 38);
+  equal(calls[5].data, {
     model: "configured-model",
     input: "hi",
     truncation: "disabled",
     store: false,
     max_output_tokens: 100,
   });
-  equal(calls[5].data, {
+  equal(calls[6].data, {
     p_user: user,
-    p_request: calls[3].data.p_request,
+    p_request: calls[4].data.p_request,
     p_used: 47,
   });
+  equal(calls[7].data, { p_user: user, p_request: calls[4].data.p_request });
 });
 
 Deno.test("inconsistent positive or missing usage releases the hold and withholds the response", async () => {
@@ -147,7 +178,7 @@ Deno.test("inconsistent positive or missing usage releases the hold and withhold
       }),
     });
     equal((await invoke({ action: "generate", prompt: "hi" })).status, 502);
-    equal(calls.at(-1)?.data.p_used, 0);
+    equal(calls.at(-2)?.data.p_used, 0);
   }
 });
 
@@ -216,8 +247,8 @@ Deno.test("the open-model gateway counts and generates with its own key and outp
   });
   equal(result.status, 200);
   equal(await result.json(), { text: "Hello", charged: 47 });
-  equal(calls[3].data.p_output, 512);
-  for (const call of [calls[2], calls[4]]) {
+  equal(calls[4].data.p_output, 512);
+  for (const call of [calls[3], calls[5]]) {
     equal(call.origin, "https://inference.example.com");
     equal(call.authorization, "Bearer gateway-test-key");
     equal(call.redirect, "error");
@@ -267,13 +298,14 @@ Deno.test("reserve denial and rejected generation do not charge", async () => {
   for (const [output, status] of [[0, 402], [-1, 429]]) {
     const { invoke, calls } = fixture({ output });
     equal((await invoke({ action: "generate", prompt: "hi" })).status, status);
-    equal(calls.length, 4);
+    equal(calls.at(-2)?.path, "/rest/v1/rpc/compile_credit_reserve");
+    equal(calls.at(-1)?.path, "/rest/v1/rpc/compile_credit_release_inference");
   }
   const { invoke, calls } = fixture({
     reply: new Response(null, { status: 429 }),
   });
   equal((await invoke({ action: "generate", prompt: "hi" })).status, 502);
-  equal(calls.at(-1)?.data.p_used, 0);
+  equal(calls.at(-2)?.data.p_used, 0);
 });
 
 Deno.test("balance is scoped and long prompts are rejected before provider calls", async () => {
@@ -301,6 +333,83 @@ Deno.test("a payment review stops hosted AI at admission or reservation", async 
   ) {
     const { invoke, calls } = fixture(options);
     equal((await invoke({ action: "generate", prompt: "hi" })).status, 403);
-    equal(calls.at(-1)?.path, "/rest/v1/rpc/compile_credit_" + lastCall);
+    const lastBusinessCall = calls.filter((call) =>
+      !call.path.endsWith("/compile_credit_release_inference")
+    ).at(-1);
+    equal(lastBusinessCall?.path, "/rest/v1/rpc/compile_credit_" + lastCall);
   }
+});
+
+Deno.test("shared capacity rejects a request before inference or credit reservation", async () => {
+  const { invoke, calls } = fixture({ capacity: 0, configuredLimit: "4" });
+  const result = await invoke({
+    action: "generate",
+    prompt: "hi",
+    limit: 999,
+  });
+  equal(result.status, 503);
+  equal(result.headers.get("Retry-After"), "5");
+  equal((await result.json()).code, "inference_busy");
+  equal(calls.map((call) => call.path), [
+    "/auth/v1/user",
+    "/rest/v1/rpc/compile_credit_admit",
+    "/rest/v1/rpc/compile_credit_acquire_inference",
+  ]);
+  equal(calls[2].data.p_limit, 4);
+});
+
+Deno.test("a duplicate in-flight account and an invalid limit are rejected without provider calls", async () => {
+  const inFlight = fixture({ capacity: -1 });
+  equal(
+    (await inFlight.invoke({ action: "generate", prompt: "hi" })).status,
+    429,
+  );
+  equal(inFlight.calls.length, 3);
+
+  const invalid = fixture({ configuredLimit: "99" });
+  equal(
+    (await invalid.invoke({ action: "generate", prompt: "hi" })).status,
+    503,
+  );
+  equal(invalid.calls.map((call) => call.path), ["/auth/v1/user"]);
+});
+
+Deno.test("a token counting failure releases the acquired lease without reserving credits", async () => {
+  const { invoke, calls } = fixture({ countStatus: 503 });
+  equal((await invoke({ action: "generate", prompt: "hi" })).status, 502);
+  equal(calls.map((call) => call.path), [
+    "/auth/v1/user",
+    "/rest/v1/rpc/compile_credit_admit",
+    "/rest/v1/rpc/compile_credit_acquire_inference",
+    "/v1/responses/input_tokens",
+    "/rest/v1/rpc/compile_credit_release_inference",
+  ]);
+  equal(calls[4].data, { p_user: user, p_request: calls[2].data.p_request });
+});
+
+Deno.test("an invalid concurrency limit also pauses new live checkout and coupons", async () => {
+  const options = { liveCheckout: true, couponCode: "STARTER-TEST" };
+  const valid = fixture(options);
+  const validShop = await (await valid.invoke({ action: "shop" })).json();
+  equal(validShop.checkoutEnabled, true);
+  const validBalance = await (await valid.invoke({ action: "balance" })).json();
+  equal(validBalance.starterCouponEnabled, true);
+
+  const invalid = fixture({ ...options, configuredLimit: "99" });
+  const balance = await (await invalid.invoke({ action: "balance" })).json();
+  equal(balance.checkoutMode, "live");
+  equal(balance.starterCouponEnabled, false);
+  const shop = await (await invalid.invoke({ action: "shop" })).json();
+  equal(shop.checkoutEnabled, false);
+  equal(
+    (await invalid.invoke({ action: "checkout", pack: "starter" })).status,
+    503,
+  );
+  equal(invalid.calls.map((call) => call.path), [
+    "/auth/v1/user",
+    "/rest/v1/rpc/compile_credit_balance",
+    "/auth/v1/user",
+    "/rest/v1/rpc/compile_credit_shop",
+    "/auth/v1/user",
+  ]);
 });
