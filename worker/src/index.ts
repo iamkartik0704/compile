@@ -44,9 +44,14 @@ async function upstreamRequest(
   if (config.mode === "bounded" && env.UPSTREAM_API_KEY) {
     headers.set("Authorization", "Bearer " + env.UPSTREAM_API_KEY);
   }
-  return fetch(config.base + path, {
+  const url = config.base + path;
+  const options: RequestInit = {
     method: "POST", headers, body: JSON.stringify(body), redirect: "error", signal,
-  });
+  };
+  if (config.mode === "llama" && env.ORIGIN_SERVICE) {
+    return env.ORIGIN_SERVICE.fetch(url, options);
+  }
+  return fetch(url, options);
 }
 
 async function reservation(env: Env, config: Config, payload: Chat, signal: AbortSignal): Promise<number> {

@@ -1,6 +1,7 @@
 export interface Env {
   USERS_KV: KVNamespace;
   METER: DurableObjectNamespace;
+  ORIGIN_SERVICE?: Pick<Fetcher, "fetch">;
   UPSTREAM_BASE_URL: string;
   UPSTREAM_MODE?: string;
   MODEL: string;

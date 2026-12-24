@@ -1,10 +1,10 @@
 # Serve Compile's Qwen model
 
-The VM runs Qwen2.5-Coder 7B Instruct (Q4_K_M) on CPU in llama.cpp. Caddy terminates TLS and admits requests with the Worker's private origin secret. The Worker exposes text chat completions for API keys you issue. The default is two concurrent requests across the VM, one per account, and a maximum of 2,048 output tokens per request. This is a separate endpoint from Compile's existing AI credits and payments.
+The VM runs Qwen2.5-Coder 7B Instruct (Q4_K_M) on CPU in llama.cpp. Caddy terminates TLS for a public origin. On an existing Nginx host, Cloudflare Tunnel carries Worker requests to a private origin. Both routes require the Worker's origin secret. The Worker exposes text chat completions for API keys you issue. The default is two concurrent requests across the VM, one per account, and a maximum of 2,048 output tokens per request. This is a separate endpoint from Compile's existing AI credits and payments.
 
 ## 1. Set up the Linux VM
 
-Use an x86-64 Debian or Ubuntu VM with 8 vCPUs, 16 GiB RAM and at least 12 GiB of free disk space. Point a DNS hostname you control to the VM using a DNS-only record. Allow inbound TCP 80 and 443 for Caddy, keep SSH restricted, and leave port 8080 closed in the VM and provider firewalls. Run these commands from the repository root on the VM.
+Use an x86-64 Debian or Ubuntu VM with 8 vCPUs, 16 GiB RAM and at least 12 GiB of free disk space. Keep SSH restricted and leave port 8080 closed in the VM and provider firewalls. Run these commands from the repository root on the VM.
 
 ```bash
 sudo bash vm/setup-llama.sh
@@ -17,7 +17,7 @@ curl --retry 30 --retry-delay 2 --retry-connrefused -fsS http://127.0.0.1:8080/h
 
 The installer builds a pinned llama.cpp revision using the VM's CPU instruction set and verifies the model's SHA-256, including when the model is already on disk. The unit sets an aggregate context of 16,384 across two slots with Q8 KV caches, a 12 GiB soft memory limit and a 14 GiB hard limit.
 
-Install Caddy 2.10 or newer. For a fresh VM, the commands below use the official Caddy APT repository.
+For a VM already running Nginx, continue to [Deploy the Worker](#2-deploy-the-worker) and follow the private-origin instructions there. For a public origin, point a DNS hostname you control to the VM using a DNS-only record and allow inbound TCP 80 and 443. Install Caddy 2.10 or newer using the official Caddy APT repository.
 
 ```bash
 sudo apt-get update
@@ -69,12 +69,50 @@ npx wrangler login
 npx wrangler kv namespace create USERS_KV
 ```
 
-Set the returned KV namespace ID and the VM's `https://` hostname in `wrangler.toml`. Keep the `METER` binding and its migration. Deploy, then paste the `INTERNAL_SECRET` from the VM's `/etc/caddy/compile-inference.env` into Wrangler's secret prompt. The Worker returns an error until that secret is installed. A Cloudflare account with enough Worker, Durable Object and KV capacity for your traffic is needed. [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/).
+Set the returned KV namespace ID in `wrangler.toml`. Keep the `METER` binding and its migration. For Caddy, set the VM's `https://` hostname, deploy, and paste the `INTERNAL_SECRET` from the VM's `/etc/caddy/compile-inference.env` into Wrangler's secret prompt. For Nginx, follow the private-origin steps before running these commands with the Nginx secret. The Worker returns an error until the secret is installed. [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/).
 
 ```bash
 npx wrangler deploy
 npx wrangler secret put INTERNAL_SECRET
 ```
+
+### Private origin on an existing Nginx host
+
+Use this path when the VM already has a public HTTPS service. The Worker connects to the VM over Cloudflare Tunnel using a VPC Service. Nginx adds a separate loopback listener for the Worker and keeps the existing public listener.
+
+1. Install [cloudflared](https://pkg.cloudflare.com/index.html) on the VM and allow outbound TCP 7844 to Cloudflare Tunnel. Run `npx wrangler tunnel create compile-metered-inference-private` in `worker/`. Copy the connector token privately from the Cloudflare dashboard. On the VM, use `sudo install -d -m 0700 /etc/compile-metered`, enter the token with `sudoedit /etc/compile-metered/cloudflared.token`, and set its mode with `sudo chmod 0400 /etc/compile-metered/cloudflared.token`.
+2. On the VM, run the following from the repository root. If the Nginx secret file already exists, reuse its current value.
+
+   ```bash
+   sudo install -d -m 0750 /etc/nginx/compile-inference
+   sudo sh -c 'set -e; umask 077
+     file=/etc/nginx/compile-inference/metered-secret.conf
+     if [ ! -e "$file" ]; then
+       secret=$(openssl rand -hex 32)
+       printf "if (\$http_x_internal_secret != \"%s\") { return 403; }\n" "$secret" > "$file"
+     fi'
+   sudo install -m 0644 vm/nginx-private-origin.conf /etc/nginx/conf.d/compile-metered-loopback.conf
+   sudo nginx -t && sudo systemctl reload nginx
+   sudo install -m 0644 vm/cloudflared-compile-metered.service /etc/systemd/system/cloudflared-compile-metered.service
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now cloudflared-compile-metered
+   ```
+
+3. Create the VPC Service from `worker/`. Use the tunnel ID reported in step 1.
+
+   ```bash
+   tunnel_id=REPLACE_WITH_TUNNEL_ID
+   npx wrangler vpc service create compile-metered-inference-origin \
+     --type http --tunnel-id "$tunnel_id" --ipv4 127.0.0.1 --http-port 8083
+   ```
+
+4. In your deployment config, set `UPSTREAM_BASE_URL = "http://127.0.0.1:8083"` and add the binding below. The VPC Service binding routes HTTP over the encrypted tunnel. Set the Worker's `INTERNAL_SECRET` to the value in `metered-secret.conf` and deploy. Keep ports 8080 and 8083 closed to external traffic. [Cloudflare Tunnel with Workers VPC](https://developers.cloudflare.com/workers-vpc/configuration/tunnel/).
+
+   ```toml
+   [[vpc_services]]
+   binding = "ORIGIN_SERVICE"
+   service_id = "REPLACE_WITH_VPC_SERVICE_ID"
+   ```
 
 ## 3. Issue a key and verify both response modes
 
