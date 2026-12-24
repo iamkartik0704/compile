@@ -5,6 +5,8 @@ const maxPromptBytes = 512 * 1024;
 const maxOutputTokens = 4096;
 const defaultInferenceLimit = 2;
 const capacityRetrySeconds = 5;
+const queueRetrySeconds = 3;
+const requestIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -82,6 +84,22 @@ export function createHandler(
   const serviceRole = env("SUPABASE_SERVICE_ROLE_KEY");
   const inference = inferenceEndpoint(env);
   const model = env("COMPILE_CREDIT_MODEL")?.trim();
+  const queueOrigin = env("COMPILE_INFERENCE_QUEUE_ORIGIN")?.trim();
+  const queueKey = env("COMPILE_INFERENCE_QUEUE_KEY")?.trim();
+  const queueConfigured = Boolean(queueOrigin || queueKey);
+  const queue = (() => {
+    try {
+      const url = new URL(queueOrigin ?? "");
+      if (
+        url.protocol !== "https:" || url.username || url.password ||
+        url.pathname !== "/" || url.search || url.hash ||
+        !queueKey || !/^[a-f0-9]{64}$/.test(queueKey)
+      ) return null;
+      return { origin: url.origin, key: queueKey };
+    } catch {
+      return null;
+    }
+  })();
   const configuredLimit = env("COMPILE_AI_MAX_CONCURRENT")?.trim();
   const inferenceLimit = configuredLimit
     ? (/^(?:[1-9]|1[0-6])$/.test(configuredLimit)
@@ -131,6 +149,28 @@ export function createHandler(
     });
   }
 
+  function queuedProvider(
+    action: "claim" | "count" | "generate" | "cancel" | "release",
+    reservation: { p_user: string; p_request: string },
+    timeout: number,
+    input?: object,
+  ) {
+    return request(`${queue!.origin}/internal/compile-agent/${action}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${queue!.key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        userId: reservation.p_user,
+        requestId: reservation.p_request,
+        input,
+      }),
+      redirect: "error",
+      signal: AbortSignal.timeout(timeout),
+    });
+  }
+
   const checkout = createCheckout(
     env,
     request,
@@ -152,7 +192,7 @@ export function createHandler(
       return new Response(null, { status: 204, headers: cors });
     }
     if (req.method !== "POST") return json({ error: "Use POST." }, 405);
-    let inferenceLease: { p_user: string; p_request: string } | undefined;
+    let releaseInference: (() => Promise<unknown>) | undefined;
     try {
       if (!supabase || !serviceRole) {
         throw new RequestError(503, "AI credits are unavailable.");
@@ -242,14 +282,46 @@ export function createHandler(
       if (data.action === "checkout") {
         return json(await checkout.start(user.id, data.pack));
       }
-      if (
-        data.action !== "generate" || typeof data.prompt !== "string" ||
-        !data.prompt.trim()
-      ) {
+      if (data.action === "cancel_queue") {
+        if (
+          typeof data.requestId !== "string" ||
+          !requestIdPattern.test(data.requestId)
+        ) {
+          throw new RequestError(400, "A valid AI request ID is required.");
+        }
+        if (queue) {
+          const canceled = await queuedProvider("cancel", {
+            ...account,
+            p_request: data.requestId,
+          }, 5_000);
+          if (!canceled.ok) {
+            throw new RequestError(503, "The queue could not be reached.");
+          }
+        }
+        return json({ canceled: true });
+      }
+      if (data.action !== "generate") {
         throw new RequestError(400, "A text prompt is required.");
       }
       if (!inference?.key || !model || inferenceLimit === null) {
         throw new RequestError(503, "Compile-hosted AI is unavailable.");
+      }
+      const requestId = data.requestId;
+      if (
+        requestId !== undefined &&
+        (typeof requestId !== "string" || !requestIdPattern.test(requestId))
+      ) {
+        throw new RequestError(400, "A valid AI request ID is required.");
+      }
+      const useQueue = queueConfigured && typeof requestId === "string";
+      if (useQueue && !queue) {
+        throw new RequestError(503, "The AI queue is unavailable.");
+      }
+      if (
+        !(useQueue && data.queueOnly === true) &&
+        (typeof data.prompt !== "string" || !data.prompt.trim())
+      ) {
+        throw new RequestError(400, "A text prompt is required.");
       }
       const admission = await rpc("admit", account);
       if (admission === -2) {
@@ -271,28 +343,61 @@ export function createHandler(
         );
       }
 
-      const reservation = { ...account, p_request: crypto.randomUUID() };
-      const capacity = await rpc("acquire_inference", {
-        ...reservation,
-        p_limit: inferenceLimit,
-      });
-      if (capacity === 0) {
-        return json(
-          {
-            error: "Compile AI is busy. Try again in a few seconds.",
-            code: "inference_busy",
-          },
-          503,
-          { "Retry-After": String(capacityRetrySeconds) },
-        );
+      const reservation = {
+        ...account,
+        p_request: useQueue ? requestId : crypto.randomUUID(),
+      };
+      if (useQueue && data.queueOnly === true) {
+        const lease = await queuedProvider("claim", reservation, 5_000);
+        const state = (await lease.json())?.state;
+        if (lease.status === 202 && state === "queued") {
+          return json({ status: "queued" }, 202, {
+            "Retry-After": String(queueRetrySeconds),
+          });
+        }
+        if (lease.status === 429) {
+          if (state === "duplicate") {
+            throw new RequestError(
+              429,
+              "Another request is already in progress.",
+            );
+          }
+          throw new RequestError(
+            429,
+            "The AI queue cannot accept this request. Try again shortly.",
+          );
+        }
+        if (lease.status !== 200 || state !== "admitted") {
+          throw new RequestError(503, "The AI queue is unavailable.");
+        }
+        return json({ status: "admitted" });
       }
-      if (capacity === -1) {
-        throw new RequestError(429, "Another request is already in progress.");
+      if (!useQueue) {
+        const capacity = await rpc("acquire_inference", {
+          ...reservation,
+          p_limit: inferenceLimit,
+        });
+        if (capacity === 0) {
+          return json(
+            {
+              error: "Compile AI is busy. Try again in a few seconds.",
+              code: "inference_busy",
+            },
+            503,
+            { "Retry-After": String(capacityRetrySeconds) },
+          );
+        }
+        if (capacity === -1) {
+          throw new RequestError(
+            429,
+            "Another request is already in progress.",
+          );
+        }
+        if (capacity !== 1) {
+          throw new RequestError(503, "Compile-hosted AI is unavailable.");
+        }
+        releaseInference = () => rpc("release_inference", reservation);
       }
-      if (capacity !== 1) {
-        throw new RequestError(503, "Compile-hosted AI is unavailable.");
-      }
-      inferenceLease = reservation;
 
       // Count the same request that will run, including format overhead.
       const input = {
@@ -307,8 +412,27 @@ export function createHandler(
           }
           : {}),
       };
-      const count = await provider("/input_tokens", input, 12_000);
+      const queuedInput = {
+        input: data.prompt,
+        workspaceStep: data.workspaceStep === true,
+      };
+      const count = useQueue
+        ? await queuedProvider("count", reservation, 14_000, queuedInput)
+        : await provider("/input_tokens", input, 12_000);
+      if (useQueue && count.ok) {
+        releaseInference = async () => {
+          if (!(await queuedProvider("release", reservation, 5_000)).ok) {
+            throw new Error("Queue release failed");
+          }
+        };
+      }
       if (!count.ok) {
+        if (useQueue && count.status === 409) {
+          throw new RequestError(
+            409,
+            "The AI request has already started or its slot expired. Try again.",
+          );
+        }
         if (count.status === 400 || count.status === 413) {
           throw new RequestError(
             400,
@@ -320,17 +444,28 @@ export function createHandler(
           "The hosted model could not count this prompt.",
         );
       }
-      const { input_tokens: tokens } = await count.json();
+      const { input_tokens: tokens, max_output_tokens: queueOutput } =
+        await count.json();
       if (!Number.isSafeInteger(tokens) || tokens <= 0 || tokens > 1_000_000) {
         throw new RequestError(
           502,
           "The hosted model did not provide a usable token count.",
         );
       }
+      if (
+        useQueue &&
+        (!Number.isSafeInteger(queueOutput) || queueOutput < 16 ||
+          queueOutput > 512)
+      ) {
+        throw new RequestError(
+          502,
+          "The hosted model did not provide a usable output limit.",
+        );
+      }
       const outputLimit = await rpc("reserve", {
         ...reservation,
         p_input: tokens,
-        p_output: inference.maxOutput,
+        p_output: useQueue ? queueOutput : inference.maxOutput,
       });
       if (outputLimit === -2) {
         throw new RequestError(
@@ -364,11 +499,16 @@ export function createHandler(
           );
         }
       };
-      const generated = await provider("", {
-        ...input,
-        store: false,
-        max_output_tokens: outputLimit,
-      }, 75_000);
+      const generated = useQueue
+        ? await queuedProvider("generate", reservation, 77_000, {
+          ...queuedInput,
+          max_output_tokens: outputLimit,
+        })
+        : await provider("", {
+          ...input,
+          store: false,
+          max_output_tokens: outputLimit,
+        }, 75_000);
       if (!generated.ok) {
         if (generated.status >= 400 && generated.status < 500) await settle(0);
         throw new RequestError(
@@ -415,9 +555,9 @@ export function createHandler(
         error: "Compile-hosted AI is temporarily unavailable. Try again later.",
       }, 503);
     } finally {
-      if (inferenceLease) {
+      if (releaseInference) {
         try {
-          await rpc("release_inference", inferenceLease);
+          await releaseInference();
         } catch {
           // The lease will expire if the database is temporarily unavailable.
           console.warn("Could not release a hosted inference lease.");

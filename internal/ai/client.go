@@ -41,6 +41,7 @@ type PromptConfig struct {
 	Images        []string      `json:"images,omitempty"`
 	CustomConfig  *CustomConfig `json:"customConfig,omitempty"`
 	Hosted        *HostedConfig `json:"hosted,omitempty"`
+	QueueEventID  string        `json:"queueEventId,omitempty"`
 	workspaceStep bool
 }
 

@@ -6,10 +6,15 @@ const KV_WRITE_INTERVAL = 1250;
 const KV_RETRY = 5000;
 const RETENTION_DAYS = 8;
 const QUEUE_POLL_MS = 12_000;
+const WALLET_HEARTBEAT_MS = 20_000;
+// Negative reservation values fence wallet phases without recording KV usage.
+const WALLET_COUNTING = -1;
+const WALLET_GENERATING = -2;
 
 export type Claim = {
   id: string; userId: string; quota: number; slots: number; timeout: number;
   queueSize: number; queueUntil: number; day: number;
+  wallet?: boolean;
 };
 export type MeterResult = "ok" | "quota" | "duplicate" | "full" | "waiting" | "expired" | "lost";
 type Lease = { user_id: string; day: number; reserved: number | null; quota: number };
@@ -38,7 +43,7 @@ export class InferenceMeter extends DurableObject<Env> {
   }
 
   private record(user: string, day: number, tokens: number, now: number) {
-    if (tokens === 0) return;
+    if (tokens <= 0) return;
     this.sql.exec(`
       INSERT INTO totals VALUES (?, ?, ?, ?)
       ON CONFLICT(user_id, day) DO UPDATE SET
@@ -65,7 +70,7 @@ export class InferenceMeter extends DurableObject<Env> {
   private claim(command: Claim, now: number): MeterResult {
     const { id, userId, day, quota, queueUntil } = command;
     const active = this.sql.exec<{ id: string }>("SELECT id FROM leases WHERE user_id = ?", userId).toArray()[0];
-    if (active) return active.id === id ? "ok" : "duplicate";
+    if (active) return active.id === id && !command.wallet ? "ok" : "duplicate";
     const ticket = this.sql.exec<{ id: string; position: number }>(
       "SELECT id, position FROM queue WHERE user_id = ?", userId,
     ).toArray()[0];
@@ -79,13 +84,16 @@ export class InferenceMeter extends DurableObject<Env> {
     if (ahead >= this.available(command.slots)) {
       if (!ticket) {
         if (ahead >= command.queueSize) return "full";
-        this.sql.exec("INSERT INTO queue (id, user_id, expires) VALUES (?, ?, ?)", id, userId, queueUntil);
+        this.sql.exec("INSERT INTO queue (id, user_id, expires) VALUES (?, ?, ?)", id, userId,
+          command.wallet ? Math.min(queueUntil, now + WALLET_HEARTBEAT_MS) : queueUntil);
+      } else if (command.wallet) {
+        this.sql.exec("UPDATE queue SET expires = ? WHERE id = ?", Math.min(queueUntil, now + WALLET_HEARTBEAT_MS), id);
       }
       return "waiting";
     }
     if (ticket) this.sql.exec("DELETE FROM queue WHERE id = ?", id);
     this.sql.exec("INSERT INTO leases VALUES (?, ?, ?, ?, ?, NULL)",
-      id, userId, day, quota, now + command.timeout + 45_000);
+      id, userId, day, quota, now + command.timeout + (command.wallet ? 0 : 45_000));
     return "ok";
   }
 
@@ -156,6 +164,18 @@ export class InferenceMeter extends DurableObject<Env> {
       this.expire(now);
       switch (action) {
         case "/claim": return this.claim(result, now);
+        case "/wallet-claim": return this.claim(result, now);
+        case "/wallet-count":
+          return this.sql.exec(
+            "UPDATE leases SET reserved = ?, expires = ? WHERE id = ? AND reserved IS NULL RETURNING id",
+            WALLET_COUNTING, now + 120_000, result.id,
+          ).toArray().length ? "ok" : "lost";
+        case "/wallet-generate":
+          return this.sql.exec("UPDATE leases SET reserved = ? WHERE id = ? AND reserved = ? RETURNING id",
+            WALLET_GENERATING, result.id, WALLET_COUNTING).toArray().length ? "ok" : "lost";
+        case "/wallet-cancel":
+          this.sql.exec("DELETE FROM queue WHERE id = ?", result.id);
+          return "ok";
         case "/hold": return this.hold(result.id, result.reserved);
         case "/finish": this.finish(result.id, result.total, now); return "ok";
         default: return "lost";
@@ -163,7 +183,7 @@ export class InferenceMeter extends DurableObject<Env> {
     });
     this.wakeQueue();
     await this.schedule();
-    if (outcome === "waiting") await this.waitForSlot(result);
+    if (action === "/claim" && outcome === "waiting") await this.waitForSlot(result);
     return Response.json(outcome, { headers: { "Cache-Control": "no-store" } });
   }
 
@@ -199,8 +219,8 @@ export class InferenceMeter extends DurableObject<Env> {
 
 export async function meter(
   stub: DurableObjectStub,
-  method: "claim" | "hold" | "finish",
-  detail: Claim | { id: string; reserved: number } | { id: string; total: number | null },
+  method: "claim" | "hold" | "finish" | "wallet-claim" | "wallet-count" | "wallet-generate" | "wallet-cancel",
+  detail: Claim | { id: string; reserved?: number; total?: number | null },
   signal?: AbortSignal,
 ): Promise<MeterResult> {
   const reply = await stub.fetch("https://meter.internal/" + method, {

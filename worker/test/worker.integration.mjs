@@ -13,6 +13,7 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 const cli = resolve("node_modules/wrangler/bin/wrangler.js");
 const secret = "integration-only-shared-origin-secret-00001";
+const agentSecret = "a".repeat(64);
 const keys = { a: "a".repeat(40), b: "b".repeat(40), c: "c".repeat(40), rotatedA: "d".repeat(40) };
 const model = "qwen2.5-coder:7b";
 const sha = value => createHash("sha256").update(value).digest("hex");
@@ -48,6 +49,16 @@ test("real Worker runtime queues requests, enforces limits and meters both respo
     const json = data => response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(data));
     if (request.url === "/apply-template") return json({ prompt: "test prompt" });
     if (request.url === "/tokenize") return json({ tokens: Array(20).fill(1) });
+    if (request.url === "/v1/responses/input_tokens") {
+      assert.equal(payload.model, model);
+      assert.equal(payload.truncation, "disabled");
+      return json({ input_tokens: 25 });
+    }
+    if (request.url === "/v1/responses") {
+      assert.equal(payload.max_output_tokens, 32);
+      assert.equal(payload.text.format.type, "json_object");
+      return json({ usage: { total_tokens: 30 } });
+    }
     if (request.url !== "/v1/chat/completions") { response.writeHead(404).end(); return; }
     observed.push(payload);
     if (!payload.stream) return json({ choices: [], usage: { total_tokens: 40 } });
@@ -80,7 +91,7 @@ test("real Worker runtime queues requests, enforces limits and meters both respo
   const source = (await readFile("wrangler.toml", "utf8"))
     .replace('main = "src/index.ts"', "main = " + JSON.stringify(resolve("src/index.ts").replaceAll("\\", "/")))
     .replace("https://inference.example.com", "http://127.0.0.1:" + upstreamPort)
-    .replace('[vars]', '[vars]\nINTERNAL_SECRET = "' + secret + '"');
+    .replace('[vars]', '[vars]\nINTERNAL_SECRET = "' + secret + '"\nCOMPILE_AGENT_QUEUE_KEY = "' + agentSecret + '"');
   await writeFile(config, source);
   const args = ["--config", config, "--persist-to", persist];
   const env = { ...process.env, WRANGLER_SEND_METRICS: "false" };
@@ -125,6 +136,15 @@ test("real Worker runtime queues requests, enforces limits and meters both respo
     body: JSON.stringify({ model, messages: [{ role: "user", content: "test" }], max_tokens: 32, ...extra }),
     signal: AbortSignal.timeout(12_000),
   });
+  const agentBody = {
+    userId: "10000000-0000-4000-8000-000000000001",
+    requestId: "20000000-0000-4000-8000-000000000002",
+    input: { input: "test", workspaceStep: true, max_output_tokens: 32 },
+  };
+  const agent = (action, body = agentBody, key = agentSecret) => fetch(base + "/internal/compile-agent/" + action, {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(12_000),
+  });
   assert.equal((await post("x".repeat(40))).status, 401);
   assert.equal((await post(keys.a, { max_tokens: 2049 })).status, 400);
   const first = await post(keys.a);
@@ -141,6 +161,9 @@ test("real Worker runtime queues requests, enforces limits and meters both respo
   assert.equal((await duplicate.json()).error.code, "inference_already_pending");
   const concurrent = await post(keys.b, { stream: true });
   assert.equal(concurrent.status, 200);
+  assert.equal((await agent("claim", agentBody, keys.b)).status, 401);
+  assert.equal((await agent("claim")).status, 202);
+  assert.equal((await agent("count")).status, 409);
   endStream();
   const decoder = new TextDecoder();
   let remaining = "";
@@ -152,6 +175,23 @@ test("real Worker runtime queues requests, enforces limits and meters both respo
   await concurrent.text();
   assert.match(remaining, /total_tokens":37/);
   assert.equal(observed[1].stream_options.include_usage, true);
+  let admitted;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    admitted = await agent("claim");
+    if (admitted.status !== 202) break;
+    await admitted.text();
+    await delay(100);
+  }
+  assert.equal(admitted.status, 200);
+  assert.equal((await agent("claim")).status, 429);
+  assert.equal((await agent("count", { ...agentBody, userId: agentBody.requestId })).status, 409);
+  const results = await Promise.all([agent("count"), agent("count")]);
+  assert.deepEqual(results.map(response => response.status).sort(), [200, 409]);
+  const generated = await agent("generate");
+  assert.equal(generated.status, 200);
+  assert.equal((await generated.json()).usage.total_tokens, 30);
+  assert.equal((await agent("generate")).status, 409);
+  assert.equal((await agent("release")).status, 200);
 
   // A relay can close before its waitUntil settlement completes.
   let exhausted;

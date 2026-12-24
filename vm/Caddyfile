@@ -1,12 +1,12 @@
 {$INFERENCE_HOST} {
 	@worker {
 		method POST
-		path /v1/chat/completions /apply-template /tokenize
+		path /v1/chat/completions /v1/responses /v1/responses/input_tokens /apply-template /tokenize
 		expression `{env.INTERNAL_SECRET} != "" && {http.request.header.X-Internal-Secret} == {env.INTERNAL_SECRET}`
 	}
 	handle @worker {
 		request_body {
-			max_size 256KB
+			max_size 526336
 		}
 		reverse_proxy 127.0.0.1:8080 {
 			header_up -X-Internal-Secret

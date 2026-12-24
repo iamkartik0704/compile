@@ -195,6 +195,48 @@ export class ExtractedFile {
     }
 }
 
+export class HostedConfig {
+    /**
+     * Creates a new HostedConfig instance.
+     * @param {Partial<HostedConfig>} [$$source = {}] - The source object to create the HostedConfig.
+     */
+    constructor($$source = {}) {
+        if (!("projectURL" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["projectURL"] = "";
+        }
+        if (!("publishableKey" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["publishableKey"] = "";
+        }
+        if (!("accessToken" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["accessToken"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new HostedConfig instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {HostedConfig}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new HostedConfig(/** @type {Partial<HostedConfig>} */($$parsedSource));
+    }
+}
+
 export class ImageBase64Result {
     /**
      * Creates a new ImageBase64Result instance.
@@ -271,6 +313,20 @@ export class PromptConfig {
              */
             this["customConfig"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {HostedConfig | null | undefined}
+             */
+            this["hosted"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["queueEventId"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -283,12 +339,16 @@ export class PromptConfig {
     static createFrom($$source = {}) {
         const $$createField3_0 = $$createType0;
         const $$createField4_0 = $$createType2;
+        const $$createField5_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("images" in $$parsedSource) {
             $$parsedSource["images"] = $$createField3_0($$parsedSource["images"]);
         }
         if ("customConfig" in $$parsedSource) {
             $$parsedSource["customConfig"] = $$createField4_0($$parsedSource["customConfig"]);
+        }
+        if ("hosted" in $$parsedSource) {
+            $$parsedSource["hosted"] = $$createField5_0($$parsedSource["hosted"]);
         }
         return new PromptConfig(/** @type {Partial<PromptConfig>} */($$parsedSource));
     }
@@ -389,3 +449,5 @@ export class ProviderModel {
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = CustomConfig.createFrom;
 const $$createType2 = $Create.Nullable($$createType1);
+const $$createType3 = HostedConfig.createFrom;
+const $$createType4 = $Create.Nullable($$createType3);

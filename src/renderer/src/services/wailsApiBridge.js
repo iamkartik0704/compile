@@ -691,6 +691,7 @@ export function installWailsApiBridge() {
       }
     },
     onAIStream: (callback) => bindSingleEvent("ai-stream-chunk", callback),
+    onHostedAIQueue: (id, callback) => bindSingleEvent(`hosted-ai-queue:${id}`, callback),
     onModelResolved: (callback) =>
       bindSingleEvent("ai-model-resolved", callback),
     onInlineAiStream: (callback) =>
