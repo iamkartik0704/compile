@@ -5,14 +5,19 @@ const DAY = 86_400_000;
 const KV_WRITE_INTERVAL = 1250;
 const KV_RETRY = 5000;
 const RETENTION_DAYS = 8;
+const QUEUE_POLL_MS = 12_000;
 
-export type Claim = { id: string; userId: string; quota: number; slots: number; timeout: number };
-export type MeterResult = "ok" | "quota" | "busy" | "lost";
+export type Claim = {
+  id: string; userId: string; quota: number; slots: number; timeout: number;
+  queueSize: number; queueUntil: number; day: number;
+};
+export type MeterResult = "ok" | "quota" | "duplicate" | "full" | "waiting" | "expired" | "lost";
 type Lease = { user_id: string; day: number; reserved: number | null; quota: number };
 type Totals = { user_id: string; day: number; used: number };
 
 export class InferenceMeter extends DurableObject<Env> {
   private readonly sql = this.ctx.storage.sql;
+  private readonly waiters = new Map<string, () => void>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -24,6 +29,10 @@ export class InferenceMeter extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS leases (
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, day INTEGER NOT NULL,
         quota INTEGER NOT NULL, expires INTEGER NOT NULL, reserved INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS queue (
+        position INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL
       );
     `);
   }
@@ -38,6 +47,7 @@ export class InferenceMeter extends DurableObject<Env> {
   }
 
   private expire(now: number) {
+    this.sql.exec("DELETE FROM queue WHERE expires <= ?", now);
     // If a Worker disappeared after setting a hold, conservatively charge the hold.
     for (const lease of this.sql.exec<Lease>(
       "DELETE FROM leases WHERE expires <= ? RETURNING user_id, day, quota, reserved", now,
@@ -53,16 +63,56 @@ export class InferenceMeter extends DurableObject<Env> {
   }
 
   private claim(command: Claim, now: number): MeterResult {
-    const day = Math.floor(now / DAY);
-    if (this.used(command.userId, day) >= command.quota) return "quota";
-    const { count } = this.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM leases").one();
-    if (count >= command.slots ||
-        this.sql.exec("SELECT 1 FROM leases WHERE user_id = ?", command.userId).toArray().length) {
-      return "busy";
+    const { id, userId, day, quota, queueUntil } = command;
+    const active = this.sql.exec<{ id: string }>("SELECT id FROM leases WHERE user_id = ?", userId).toArray()[0];
+    if (active) return active.id === id ? "ok" : "duplicate";
+    const ticket = this.sql.exec<{ id: string; position: number }>(
+      "SELECT id, position FROM queue WHERE user_id = ?", userId,
+    ).toArray()[0];
+    if (ticket && ticket.id !== id) return "duplicate";
+    if (now >= queueUntil || this.used(userId, day) >= quota) {
+      if (ticket) this.sql.exec("DELETE FROM queue WHERE id = ?", id);
+      return now >= queueUntil ? "expired" : "quota";
     }
+    const ahead = this.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM queue WHERE position < ?",
+      ticket?.position ?? Number.MAX_SAFE_INTEGER).one().count;
+    if (ahead >= this.available(command.slots)) {
+      if (!ticket) {
+        if (ahead >= command.queueSize) return "full";
+        this.sql.exec("INSERT INTO queue (id, user_id, expires) VALUES (?, ?, ?)", id, userId, queueUntil);
+      }
+      return "waiting";
+    }
+    if (ticket) this.sql.exec("DELETE FROM queue WHERE id = ?", id);
     this.sql.exec("INSERT INTO leases VALUES (?, ?, ?, ?, ?, NULL)",
-      command.id, command.userId, day, command.quota, now + command.timeout + 45_000);
+      id, userId, day, quota, now + command.timeout + 45_000);
     return "ok";
+  }
+
+  private available(slots: number) {
+    return slots - this.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM leases").one().count;
+  }
+
+  private wakeQueue() {
+    const available = this.available(Number(this.env.MAX_IN_FLIGHT ?? 2));
+    if (!(available > 0)) return;
+    for (const row of this.sql.exec<{ id: string }>("SELECT id FROM queue ORDER BY position LIMIT ?", available)) {
+      this.waiters.get(row.id)?.();
+    }
+  }
+
+  private async waitForSlot(command: Claim) {
+    const { id, queueUntil } = command;
+    await new Promise<void>(resolve => {
+      const timer = setTimeout(wake, Math.max(0, Math.min(QUEUE_POLL_MS, queueUntil - Date.now())));
+      function wake() {
+        clearTimeout(timer);
+        resolve();
+      }
+      this.waiters.set(id, wake);
+      this.wakeQueue();
+    });
+    this.waiters.delete(id);
   }
 
   private hold(id: string, reserved: number): MeterResult {
@@ -77,6 +127,7 @@ export class InferenceMeter extends DurableObject<Env> {
   }
 
   private finish(id: string, total: number | null, now: number) {
+    this.sql.exec("DELETE FROM queue WHERE id = ?", id);
     const lease = this.sql.exec<Lease>("DELETE FROM leases WHERE id = ? RETURNING *", id).toArray()[0];
     // The delete makes retries idempotent. Null represents unknown rather than zero usage.
     if (lease?.reserved != null) this.record(lease.user_id, lease.day, total ?? lease.reserved, now);
@@ -87,6 +138,7 @@ export class InferenceMeter extends DurableObject<Env> {
     const { next } = this.sql.exec<{ next: number | null }>(`
       SELECT MIN(at) AS next FROM (
         SELECT MIN(expires) AS at FROM leases
+        UNION ALL SELECT MIN(expires) FROM queue
         UNION ALL SELECT MIN(sync_at) FROM totals
         UNION ALL SELECT MIN((day + ?) * ?) FROM totals WHERE sync_at IS NULL
       )
@@ -109,7 +161,9 @@ export class InferenceMeter extends DurableObject<Env> {
         default: return "lost";
       }
     });
+    this.wakeQueue();
     await this.schedule();
+    if (outcome === "waiting") await this.waitForSlot(result);
     return Response.json(outcome, { headers: { "Cache-Control": "no-store" } });
   }
 
@@ -119,6 +173,7 @@ export class InferenceMeter extends DurableObject<Env> {
       this.expire(now);
       this.sql.exec("DELETE FROM totals WHERE sync_at IS NULL AND day <= ?", Math.floor(now / DAY) - RETENTION_DAYS);
     });
+    this.wakeQueue();
     const pending = this.sql.exec<Totals>(
       "SELECT user_id, day, used FROM totals WHERE sync_at <= ? ORDER BY sync_at LIMIT 50", now,
     ).toArray();
@@ -146,9 +201,11 @@ export async function meter(
   stub: DurableObjectStub,
   method: "claim" | "hold" | "finish",
   detail: Claim | { id: string; reserved: number } | { id: string; total: number | null },
+  signal?: AbortSignal,
 ): Promise<MeterResult> {
   const reply = await stub.fetch("https://meter.internal/" + method, {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(detail),
   });

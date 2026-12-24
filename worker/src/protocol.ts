@@ -11,6 +11,8 @@ export interface Env {
   UPSTREAM_CONTEXT_TOKENS?: string;
   DEFAULT_DAILY_TOKEN_QUOTA?: string;
   MAX_IN_FLIGHT?: string;
+  MAX_QUEUED?: string;
+  QUEUE_TIMEOUT_SECONDS?: string;
   INFERENCE_TIMEOUT_SECONDS?: string;
 }
 
@@ -92,6 +94,8 @@ export function configuration(env: Env) {
     maxOutput: setting(env.MAX_COMPLETION_TOKENS, 2048, 1, Math.min(contextTokens - 1, 2048)),
     dailyQuota: setting(env.DEFAULT_DAILY_TOKEN_QUOTA, 100_000, 1, 100_000_000),
     slots: setting(env.MAX_IN_FLIGHT, 2, 1, 32),
+    queueSize: setting(env.MAX_QUEUED, 64, 1, 128),
+    queueTimeout: setting(env.QUEUE_TIMEOUT_SECONDS, 300, 1, 360) * 1000,
     timeout: setting(env.INFERENCE_TIMEOUT_SECONDS, 150, 5, 165) * 1000,
   } as const;
 }

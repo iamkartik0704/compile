@@ -98,14 +98,6 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
   const payload = chatRequest(await readJson(request, MAX_JSON_BYTES, 413), config.model, config.maxOutput);
   const id = crypto.randomUUID();
   const stub = env.METER.get(env.METER.idFromName("inference"));
-  const deadline = AbortSignal.timeout(config.timeout);
-  const signal = AbortSignal.any([deadline, request.signal]);
-  const claim = await meter(stub, "claim", { id, ...account, slots: config.slots, timeout: config.timeout });
-  if (claim === "quota") throw quotaExceeded();
-  if (claim !== "ok") throw new APIError(503, "inference_busy", "AI is busy. Retry shortly.", 5);
-
-  let charge: number | null = 0;
-  let streaming = false;
   async function finish(total: number | null) {
     try {
       await meter(stub, "finish", { id, total });
@@ -114,6 +106,40 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       await meter(stub, "finish", { id, total });
     }
   }
+  const start = Date.now();
+  const queueLimit = AbortSignal.timeout(config.queueTimeout);
+  const queueSignal = AbortSignal.any([queueLimit, request.signal]);
+  const claimRequest = {
+    id, ...account, slots: config.slots, timeout: config.timeout, queueSize: config.queueSize,
+    queueUntil: start + config.queueTimeout, day: Math.floor(start / 86_400_000),
+  };
+  try {
+    for (;;) {
+      queueSignal.throwIfAborted();
+      const claim = await meter(stub, "claim", claimRequest, queueSignal);
+      if (claim === "ok") break;
+      if (claim === "waiting") continue;
+      if (claim === "quota") throw quotaExceeded();
+      if (claim === "duplicate") {
+        throw new APIError(429, "inference_already_pending", "This account already has a queued or running request.", 5);
+      }
+      if (claim === "full") {
+        throw new APIError(429, "inference_queue_full", "The AI queue is full. Retry shortly.", 10);
+      }
+      throw new APIError(429, "inference_queue_timeout", "Timed out waiting for AI. Retry shortly.", 10);
+    }
+  } catch (error) {
+    ctx.waitUntil(finish(0).catch(() => console.error("The inference queue will expire this request.")));
+    if (queueLimit.aborted) {
+      throw new APIError(429, "inference_queue_timeout", "Timed out waiting for AI. Retry shortly.", 10);
+    }
+    throw error;
+  }
+
+  const deadline = AbortSignal.timeout(config.timeout);
+  const signal = AbortSignal.any([deadline, request.signal]);
+  let charge: number | null = 0;
+  let streaming = false;
   try {
     const reserved = await reservation(env, config, payload, signal);
     const hold = await meter(stub, "hold", { id, reserved });

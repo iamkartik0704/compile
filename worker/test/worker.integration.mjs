@@ -24,7 +24,7 @@ async function listen(server) {
   return server.address().port;
 }
 
-test("real Worker runtime enforces auth, quota and slots and meters both response modes", { timeout: 90_000 }, async t => {
+test("real Worker runtime queues requests, enforces limits and meters both response modes", { timeout: 90_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), "compile-worker-test-"));
   let beginStream;
   const streamStarted = new Promise(resolve => { beginStream = resolve; });
@@ -32,6 +32,10 @@ test("real Worker runtime enforces auth, quota and slots and meters both respons
   const continueStream = new Promise(resolve => { endStream = resolve; });
   let releaseBurst;
   const burstGate = new Promise(resolve => { releaseBurst = resolve; });
+  let startBurst;
+  const burstStarted = new Promise(resolve => { startBurst = resolve; });
+  let activeBurst = 0;
+  let peakBurst = 0;
   const observed = [];
   const upstream = createServer(async (request, response) => {
     if (request.headers["x-internal-secret"] !== secret || request.headers.authorization) {
@@ -55,7 +59,11 @@ test("real Worker runtime enforces auth, quota and slots and meters both respons
       return;
     }
     if (payload.messages[0].content === "burst") {
+      peakBurst = Math.max(peakBurst, ++activeBurst);
+      if (activeBurst === 2) startBurst();
       await burstGate;
+      await delay(20);
+      activeBurst--;
     } else {
       beginStream();
       await continueStream;
@@ -128,10 +136,11 @@ test("real Worker runtime enforces auth, quota and slots and meters both respons
   const reader = streaming.body.getReader();
   const firstEvent = await reader.read();
   assert.match(new TextDecoder().decode(firstEvent.value), /content/);
-  assert.equal((await post(keys.rotatedA)).status, 503);
+  const duplicate = await post(keys.rotatedA);
+  assert.equal(duplicate.status, 429);
+  assert.equal((await duplicate.json()).error.code, "inference_already_pending");
   const concurrent = await post(keys.b, { stream: true });
   assert.equal(concurrent.status, 200);
-  assert.equal((await post(keys.c)).status, 503);
   endStream();
   const decoder = new TextDecoder();
   let remaining = "";
@@ -148,7 +157,7 @@ test("real Worker runtime enforces auth, quota and slots and meters both respons
   let exhausted;
   for (let attempt = 0; attempt < 12; attempt++) {
     exhausted = await post(keys.rotatedA);
-    if (exhausted.status !== 503) break;
+    if ((await exhausted.clone().json()).error?.code !== "inference_already_pending") break;
     await delay(100);
   }
   assert.equal(exhausted.status, 429);
@@ -162,7 +171,7 @@ test("real Worker runtime enforces auth, quota and slots and meters both respons
   let afterInterrupt;
   for (let attempt = 0; attempt < 20; attempt++) {
     afterInterrupt = await post(keys.c);
-    if (afterInterrupt.status !== 503) break;
+    if ((await afterInterrupt.clone().json()).error?.code !== "inference_already_pending") break;
     await delay(100);
   }
   assert.equal(afterInterrupt.status, 429);
@@ -178,20 +187,23 @@ test("real Worker runtime enforces auth, quota and slots and meters both respons
   }
   assert.equal(synced, "77");
 
-  // Hold both upstream streams open until all 50 callers receive their admission result.
-  const burst = await Promise.all(burstKeys.map(key => post(key, {
-    stream: true, messages: [{ role: "user", content: "burst" }],
-  })));
-  releaseBurst();
-  const accepted = burst.filter(reply => reply.status === 200);
-  const busy = burst.filter(reply => reply.status === 503);
-  assert.equal(accepted.length, 2);
-  assert.equal(busy.length, 48);
-  assert.equal(observed.filter(payload => payload.messages[0].content === "burst").length, 2);
-  for (const reply of busy) {
-    assert.equal(reply.headers.get("Retry-After"), "5");
-    assert.equal((await reply.json()).error.code, "inference_busy");
+  const burst = Promise.allSettled(burstKeys.map(async key => {
+    const reply = await post(key, { stream: true, messages: [{ role: "user", content: "burst" }] });
+    const body = await reply.text();
+    assert.equal(reply.status, 200, body);
+    assert.match(body, /total_tokens":37/);
+  }));
+  try {
+    const started = await Promise.race([burstStarted.then(() => true), burst.then(() => false)]);
+    assert.equal(started, true);
+    assert.equal(observed.filter(payload => payload.messages[0].content === "burst").length, 2);
+  } finally {
+    releaseBurst();
   }
-  for (const reply of accepted) assert.match(await reply.text(), /total_tokens":37/);
-  t.diagnostic("50 distinct users: 2 streamed completions, 48 busy responses, 2 upstream generation requests");
+  for (const result of await burst) {
+    if (result.status === "rejected") throw result.reason;
+  }
+  assert.equal(peakBurst, 2);
+  assert.equal(observed.filter(payload => payload.messages[0].content === "burst").length, 50);
+  t.diagnostic("50 distinct users: 50 streamed completions and at most two active upstream requests");
 });
