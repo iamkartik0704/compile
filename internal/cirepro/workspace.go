@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"compile-sidecar/internal/process"
 )
 
 type WorkspaceTestResult struct {
@@ -50,7 +52,7 @@ type localDocker struct {
 func getLocalDocker(ctx context.Context) (*localDocker, error) {
 	host := os.Getenv("DOCKER_HOST")
 	if host == "" || os.Getenv("DOCKER_CONTEXT") != "" {
-		raw, err := exec.CommandContext(ctx, "docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}").Output()
+		raw, err := process.BackgroundCommand(ctx, "docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}").Output()
 		if err != nil {
 			return nil, fmt.Errorf("start Docker Desktop or configure a local Docker engine: %w", err)
 		}
@@ -66,7 +68,7 @@ func (target *localDocker) command(ctx context.Context, args ...string) *exec.Cm
 	if target == nil {
 		return exec.CommandContext(ctx, "docker", args...)
 	}
-	cmd := exec.CommandContext(ctx, "docker", append([]string{"--host", target.host}, args...)...)
+	cmd := process.BackgroundCommand(ctx, "docker", append([]string{"--host", target.host}, args...)...)
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
 		if !strings.EqualFold(name, "DOCKER_CONTEXT") {

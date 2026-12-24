@@ -9,13 +9,14 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"compile-sidecar/internal/process"
 )
 
 const (
@@ -40,7 +41,7 @@ type snapshot struct {
 
 func capture(ctx context.Context, dir string) (snapshot, error) {
 	// Only the explicitly open checkout is in scope, including in linked worktrees.
-	prefix, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-prefix").Output()
+	prefix, err := process.BackgroundCommand(ctx, "git", "-C", dir, "rev-parse", "--show-prefix").Output()
 	if err != nil || len(bytes.TrimSpace(prefix)) != 0 {
 		return snapshot{}, errors.New("open the root of a Git worktree to run a workspace task")
 	}
@@ -50,7 +51,7 @@ func capture(ctx context.Context, dir string) (snapshot, error) {
 	}
 	defer root.Close()
 
-	cmd := exec.CommandContext(ctx, "git", "-C", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	cmd := process.BackgroundCommand(ctx, "git", "-C", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return snapshot{}, err
