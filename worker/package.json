@@ -1,0 +1,16 @@
+{
+  "name": "compile-metered-inference",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/*.test.ts",
+    "test:integration": "node --test test/worker.integration.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261217.1",
+    "typescript": "5.9.3",
+    "wrangler": "4.177.0"
+  }
+}
