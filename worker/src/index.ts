@@ -85,8 +85,95 @@ async function reservation(env: Env, config: Config, payload: Chat, signal: Abor
   return Math.min(config.contextTokens, requested + 8);
 }
 
+const agentRoute = "/internal/compile-agent/";
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+async function hostedAgent(request: Request, env: Env, config: Config, action: string): Promise<Response> {
+  const secret = env.COMPILE_AGENT_QUEUE_KEY;
+  const provided = request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+  if (!secret || !/^[a-f0-9]{64}$/.test(secret)) {
+    throw new APIError(503, "service_unavailable", "Compile's agent queue is unavailable.");
+  }
+  const encoder = new TextEncoder();
+  if (!provided || !crypto.subtle.timingSafeEqual(encoder.encode(secret), encoder.encode(provided))) {
+    throw new APIError(401, "invalid_api_key", "Supply the Compile agent service credential.");
+  }
+  if (config.mode !== "llama") throw new APIError(503, "service_unavailable", "Compile's agent origin is unavailable.");
+  const body = object(await readJson(request, 512 * 1024 + 1024, 413));
+  if (typeof body?.userId !== "string" || !uuid.test(body.userId) ||
+      typeof body.requestId !== "string" || !uuid.test(body.requestId)) {
+    throw new APIError(400, "invalid_request", "A user and request identifier are required.");
+  }
+
+  const userId = "wallet:" + body.userId.toLowerCase();
+  const id = userId + ":" + body.requestId.toLowerCase();
+  const stub = env.METER.get(env.METER.idFromName("inference"));
+  const status = (state: string, code = 200) => Response.json({ state }, {
+    status: code, headers: { "Cache-Control": "no-store" },
+  });
+  if (action === "claim") {
+    const now = Date.now();
+    const outcome = await meter(stub, "wallet-claim", {
+      id, userId, slots: config.slots, queueSize: config.queueSize, wallet: true,
+      quota: Number.MAX_SAFE_INTEGER, day: Math.floor(now / 86_400_000),
+      queueUntil: now + config.queueTimeout, timeout: 20_000,
+    });
+    if (outcome === "waiting") return status("queued", 202);
+    if (outcome === "ok") return status("admitted");
+    return status(outcome, 429);
+  }
+  if (action === "cancel" || action === "release") {
+    if (action === "cancel") await meter(stub, "wallet-cancel", { id });
+    else await meter(stub, "finish", { id, total: 0 });
+    return status("released");
+  }
+  if (action !== "count" && action !== "generate") {
+    throw new APIError(404, "not_found", "Unknown Compile agent action.");
+  }
+  const input = object(body.input);
+  if (typeof input?.input !== "string" || !input.input.trim() ||
+      (action === "generate" && !integer(input.max_output_tokens, 16, Math.min(config.maxOutput, 512)))) {
+    throw new APIError(400, "invalid_request", "Supply a text prompt with a supported output limit.");
+  }
+  const lease = await meter(stub, action === "count" ? "wallet-count" : "wallet-generate", { id });
+  if (lease !== "ok") throw new APIError(409, "agent_lease_unavailable", "The model slot is no longer available.");
+  const payload = {
+    model: config.model, input: input.input, truncation: "disabled",
+    ...(input.workspaceStep === true ? { text: { format: { type: "json_object" } }, temperature: 0 } : {}),
+    ...(action === "generate" ? { store: false, max_output_tokens: input.max_output_tokens } : {}),
+  };
+  const signal = AbortSignal.any([
+    request.signal, AbortSignal.timeout(action === "count" ? 12_000 : 75_000),
+  ]);
+  try {
+    const reply = await upstreamRequest(env, config, action === "count" ? "/v1/responses/input_tokens" : "/v1/responses",
+      payload, signal);
+    if (!reply.ok) {
+      void reply.body?.cancel().catch(() => {});
+      throw new APIError(reply.status >= 400 && reply.status < 500 ? 400 : 502,
+        "upstream_error", "The hosted model could not complete this request.");
+    }
+    const result = await readJson(reply, MAX_UPSTREAM_JSON_BYTES, 502);
+    const headers = { "Cache-Control": "no-store" };
+    if (action === "count") {
+      const tokens = object(result)?.input_tokens;
+      if (!integer(tokens, 1, 1_000_000)) {
+        throw new APIError(502, "invalid_tokenizer_response", "The hosted model did not report a usable token count.");
+      }
+      const maxOutput = Math.min(512, config.maxOutput, config.contextTokens - tokens);
+      if (maxOutput < 16) throw new APIError(400, "context_length_exceeded", "The prompt exceeds the model context.");
+      return Response.json({ input_tokens: tokens, max_output_tokens: maxOutput }, { headers });
+    }
+    return Response.json(result, { headers });
+  } catch (error) {
+    if (action === "count") await meter(stub, "finish", { id, total: 0 }).catch(() => {});
+    throw error;
+  }
+}
+
 async function handle(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-  if (new URL(request.url).pathname !== "/v1/chat/completions") {
+  const path = new URL(request.url).pathname;
+  if (path !== "/v1/chat/completions" && !path.startsWith(agentRoute)) {
     throw new APIError(404, "not_found", "Use POST /v1/chat/completions.");
   }
   if (request.method !== "POST") throw new APIError(405, "method_not_allowed", "Use POST for chat completions.");
@@ -94,6 +181,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     throw new APIError(415, "unsupported_media_type", "Use Content-Type: application/json.");
   }
   const config = configuration(env);
+  if (path.startsWith(agentRoute)) return hostedAgent(request, env, config, path.slice(agentRoute.length));
   const account = await authenticate(request, env, config.dailyQuota);
   const payload = chatRequest(await readJson(request, MAX_JSON_BYTES, 413), config.model, config.maxOutput);
   const id = crypto.randomUUID();

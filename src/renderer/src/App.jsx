@@ -484,6 +484,7 @@ function App() {
     options: []
   })
   const [isStreaming, setIsStreaming] = useState(false)
+  const [hostedQueueChat, setHostedQueueChat] = useState(null)
   const [selectedModel, setSelectedModel] = useState('auto')
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false)
   const [modelMenuRect, setModelMenuRect] = useState(null)
@@ -2020,6 +2021,7 @@ the new code
 
   // ── Send Prompt ──
   const handleSend = async (directPromptOverride = null) => {
+    let unsubscribeQueue
     try {
       const isDirectOverride = typeof directPromptOverride === 'string'
       const replayAttachment = isDirectOverride ? null : ciReplay
@@ -2078,10 +2080,17 @@ the new code
       }
 
       setIsStreaming(true)
+      const queueEventId = selectedModel === HOSTED_MODEL ? window.crypto.randomUUID() : undefined
+      if (queueEventId) {
+        unsubscribeQueue = window.api.onHostedAIQueue(queueEventId, (state) => {
+          setHostedQueueChat(state === 'queued' ? currentChatId : null)
+        })
+      }
 
       if (useWorkspaceTask) {
         await runWorkspaceTask(currentChatId, projectRoot, trimmed, {
           model: selectedModel,
+          queueEventId,
           customConfig: selectedModel === 'custom' ? {
             baseURL: customBaseUrl.trim(), modelId: customModelId.trim()
           } : undefined
@@ -2181,6 +2190,7 @@ CRITICAL RULE: If the file is empty, or you are creating a new file from scratch
 
         const res = await window.api.sendAIPrompt(finalPrompt, {
           model: selectedModel,
+          queueEventId,
           images: currentAttachments,
           customConfig: selectedModel === 'custom' ? {
             baseURL: customBaseUrl.trim(),
@@ -2242,6 +2252,11 @@ CRITICAL RULE: If the file is empty, or you are creating a new file from scratch
       }
     } catch (globalErr) {
       alert("GLOBAL HANDLE SEND ERROR: " + globalErr.message)
+    } finally {
+      if (unsubscribeQueue) {
+        unsubscribeQueue()
+        setHostedQueueChat(null)
+      }
     }
   }
 
@@ -4132,6 +4147,9 @@ the new code
                       <div className="input-bar">
                         <div className="ag-composer">
                           {selectedModel === HOSTED_MODEL && <AICreditBalance busy={isStreaming} />}
+                          {hostedQueueChat && hostedQueueChat === activeChatId && (
+                            <p className="ai-credit-queue-status" role="status">Waiting for an AI slot. Credits are reserved when the request starts.</p>
+                          )}
                           {workspaceTaskMode && (
                             <WorkspaceTaskOptions value={workspaceTaskOptions} onChange={setWorkspaceTaskOptions}
                               disabled={isStreaming} onClose={() => setWorkspaceTaskMode(false)} />
@@ -4394,7 +4412,7 @@ the new code
                 </div>
               )}
               <span className="status-item" role="status">
-                {isStreaming ? 'Streaming' : 'Ready'}
+                {hostedQueueChat ? 'AI queued' : isStreaming ? 'Streaming' : 'Ready'}
               </span>
               <span className="status-item status-model">
                 {getModelName(selectedModel)}

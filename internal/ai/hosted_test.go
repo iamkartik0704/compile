@@ -17,7 +17,7 @@ func TestHostedCreditsRoute(t *testing.T) {
 			r.Header.Get("Authorization") != "Bearer session" || r.Header.Get("apikey") != "public-key" {
 			t.Errorf("unexpected request: %s", r.URL.Path)
 		}
-		var body map[string]string
+		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["action"] != "generate" ||
 			body["prompt"] != "Explain this code" {
 			t.Errorf("unexpected request body: %v (%v)", body, err)
@@ -54,5 +54,59 @@ func TestHostedCreditsRoute(t *testing.T) {
 	rejectCredits.Store(false)
 	if err := c.callHosted(context.Background(), "Explain", cfg, emit); err == nil {
 		t.Fatal("accepted a redirect")
+	}
+}
+
+func TestHostedQueueKeepsRequestIDAndSeparatesProgress(t *testing.T) {
+	var polls, generated atomic.Int32
+	var firstID atomic.Value
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		id, _ := body["requestId"].(string)
+		if !queueEventID.MatchString(id) {
+			t.Errorf("invalid request ID %q", id)
+		}
+		if firstID.Load() == nil {
+			firstID.Store(id)
+		}
+		if firstID.Load() != id {
+			t.Error("queue and generation request IDs differ")
+		}
+		if body["queueOnly"] == true {
+			if polls.Add(1) == 1 {
+				w.Header().Set("Retry-After", "1")
+				w.WriteHeader(http.StatusAccepted)
+				_, _ = w.Write([]byte(`{"status":"queued"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"admitted"}`))
+			return
+		}
+		generated.Add(1)
+		_, _ = w.Write([]byte(`{"text":"answer","charged":47}`))
+	}))
+	defer target.Close()
+	const scope = "10000000-0000-4000-8000-000000000001"
+	var states []string
+	c := NewClient(nil, func(event, state string) {
+		if event != "hosted-ai-queue:"+scope {
+			t.Errorf("unexpected progress event %q", event)
+		}
+		states = append(states, state)
+	}, nil)
+	cfg := PromptConfig{QueueEventID: scope, Hosted: &HostedConfig{
+		ProjectURL: target.URL, PublishableKey: "public-key", AccessToken: "session",
+	}}
+	var output strings.Builder
+	err := c.callHosted(context.Background(), "Explain", cfg, func(text string) { output.WriteString(text) })
+	if err != nil || output.String() != "answer" || polls.Load() != 2 || generated.Load() != 1 ||
+		strings.Join(states, ",") != "queued,clear" {
+		t.Fatalf("output %q, polls %d, generations %d, progress %v, error %v", output.String(),
+			polls.Load(), generated.Load(), states, err)
 	}
 }

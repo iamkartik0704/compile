@@ -23,7 +23,18 @@ Bind llama.cpp to a private interface and publish only the two required routes t
 
 The gateway also needs to support JSON object output for workspace tool calls. A temporary tunnel is suitable for synthetic staging tasks. Its hostname can change when the tunnel restarts. Update `COMPILE_INFERENCE_ORIGIN` after verifying the new URL rejects requests without a valid bearer token and returns the correct usage for an authenticated request. Use a stable, authenticated endpoint before serving customer traffic. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
 
-## Hosted model concurrency
+## Shared inference queue
+
+With the Worker integration enabled, **Compile AI (credits)** chat and workspace tasks wait for the same inference slots as the Worker API. Compile displays a waiting message after the server confirms the queue entry. The desktop polls with the same request ID for up to five minutes and starts generation once admitted. The wallet has no hold while the request is queued. After admission, Supabase reserves and settles the provider's actual usage against that request ID. A duplicate reservation is rejected, and repeating settlement with the original usage does not deduct more credits.
+
+1. Apply the credit ledger migrations to a staging Supabase project, including the reservation replay migration.
+2. Update the Caddy or private Nginx configuration from [the inference guide](../worker/README.md) and reload it. The authenticated origin must serve both Responses endpoints. Confirm that the configured llama.cpp model supports JSON output for workspace tasks.
+3. Generate a dedicated 64-character lowercase hexadecimal key. Configure it as the Worker's `COMPILE_AGENT_QUEUE_KEY` and the Edge Function's `COMPILE_INFERENCE_QUEUE_KEY`. Set the Edge Function's `COMPILE_INFERENCE_QUEUE_ORIGIN` to that Worker's HTTPS origin. Keep both keys server-side. The deployment order is private origin, Worker, database migration, Edge Function, then a new desktop build.
+4. In the new build, sign in to two or more separate staging accounts with test credits. Occupy both slots and submit a third request. Confirm the waiting message appears and the queued wallet balance stays unchanged. When a slot opens, verify the message clears and the wallet decreases exactly by the reported usage. Repeat with a workspace task and cancel it while queued. The canceled poll should not leave a credit hold.
+
+Keep the existing provider settings during migration for clients that use the legacy route and for checkout readiness checks. The Worker uses its model alias for queued inference. The Edge Function remains the sole paid-credit ledger. [Supabase Edge Function limits](https://supabase.com/docs/guides/functions/limits)
+
+## Legacy hosted model concurrency
 
 Apply the hosted inference concurrency migration before deploying the updated Edge Function. The function defaults to two concurrent hosted requests across all accounts. Set the server-side `COMPILE_AI_MAX_CONCURRENT` secret to a whole number from 1 to 16 only after measuring the configured provider. An invalid value disables hosted generation, new live checkout links, and new Starter coupon redemptions until you correct it. Existing payment webhooks still run.
 

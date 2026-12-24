@@ -25,6 +25,8 @@ function fixture(
     couponCode?: string;
     couponStatus?: string;
     unverifiedEmail?: boolean;
+    queueEnabled?: boolean;
+    loseSettlementReply?: boolean;
   } = {},
 ) {
   const calls: {
@@ -42,6 +44,12 @@ function fixture(
     COMPILE_AI_MAX_CONCURRENT: options.configuredLimit,
     COMPILE_INFERENCE_ORIGIN: options.inferenceOrigin,
     COMPILE_INFERENCE_API_KEY: options.inferenceKey,
+    COMPILE_INFERENCE_QUEUE_ORIGIN: options.queueEnabled
+      ? "https://worker.example.net"
+      : undefined,
+    COMPILE_INFERENCE_QUEUE_KEY: options.queueEnabled
+      ? "a".repeat(64)
+      : undefined,
     COMPILE_STARTER_COUPON_CODE: options.couponCode,
     ...(options.liveCheckout
       ? {
@@ -54,6 +62,10 @@ function fixture(
       }
       : {}),
   };
+  let queueClaims = 0;
+  let queueCounting = false;
+  let wallet = 5000;
+  const settled = new Map<string, number>();
   const fetchMock: typeof fetch = async (input, init) => {
     const { pathname: path, origin } = new URL(String(input));
     const headers = new Headers(init?.headers);
@@ -94,7 +106,36 @@ function fixture(
       case "/rest/v1/rpc/compile_credit_reserve":
         return Response.json(options.output ?? 100);
       case "/rest/v1/rpc/compile_credit_settle":
+        if (options.queueEnabled) {
+          const id = String(data.p_request);
+          const used = Number(data.p_used);
+          if (settled.has(id)) return Response.json(settled.get(id) === used);
+          settled.set(id, used);
+          wallet -= used;
+          if (options.loseSettlementReply) {
+            throw new Error("Settlement committed before connection failed");
+          }
+        }
         return Response.json(true);
+      case "/internal/compile-agent/claim":
+        return ++queueClaims === 1
+          ? Response.json({ state: "queued" }, { status: 202 })
+          : Response.json({ state: "admitted" });
+      case "/internal/compile-agent/count":
+        if (queueCounting) return Response.json({}, { status: 409 });
+        queueCounting = true;
+        return Response.json({ input_tokens: 38, max_output_tokens: 512 });
+      case "/internal/compile-agent/generate":
+        return Response.json({
+          usage: { total_tokens: 47 },
+          output: [{
+            type: "message",
+            content: [{ type: "output_text", text: "Hello" }],
+          }],
+        });
+      case "/internal/compile-agent/release":
+      case "/internal/compile-agent/cancel":
+        return Response.json({ state: "released" });
       case "/v1/responses/input_tokens":
         return options.countStatus
           ? new Response(null, { status: options.countStatus })
@@ -121,8 +162,80 @@ function fixture(
         body: JSON.stringify(body),
       }),
     );
-  return { invoke, calls };
+  return { invoke, calls, walletBalance: () => wallet };
 }
+
+Deno.test("queued wallet generation reserves once and settles once even after a lost reply", async () => {
+  const { invoke, calls, walletBalance } = fixture({
+    queueEnabled: true,
+    loseSettlementReply: true,
+  });
+  const requestId = "20000000-0000-4000-8000-000000000002";
+  const body = {
+    action: "generate",
+    requestId,
+    prompt: "hi",
+    workspaceStep: true,
+    user: "another-account",
+  };
+  const queued = await invoke({ ...body, queueOnly: true });
+  equal(queued.status, 202);
+  equal(await queued.json(), { status: "queued" });
+  equal(queued.headers.get("Retry-After"), "3");
+  equal(
+    await (await invoke({ ...body, prompt: undefined, queueOnly: true }))
+      .json(),
+    { status: "admitted" },
+  );
+  equal(walletBalance(), 5000);
+  equal(calls.filter((call) => call.path.endsWith("_reserve")), []);
+  const reply = await invoke(body);
+  equal(await reply.json(), { text: "Hello", charged: 47 });
+  equal((await invoke(body)).status, 409);
+  equal(walletBalance(), 4953);
+  const reserves = calls.filter((call) => call.path.endsWith("_reserve"));
+  equal(reserves.map((call) => call.data), [{
+    p_user: user,
+    p_request: requestId,
+    p_input: 38,
+    p_output: 512,
+  }]);
+  const settlements = calls.filter((call) => call.path.endsWith("_settle"));
+  equal(
+    settlements.map((call) => call.data),
+    Array(2).fill({ p_user: user, p_request: requestId, p_used: 47 }),
+  );
+  const generation = calls.filter((call) => call.path.endsWith("/generate"));
+  equal(generation.map((call) => call.data), [{
+    userId: user,
+    requestId,
+    input: { input: "hi", workspaceStep: true, max_output_tokens: 100 },
+  }]);
+  equal(generation[0].authorization, "Bearer " + "a".repeat(64));
+});
+
+Deno.test("canceling a queued request leaves credits untouched and uses the authenticated account", async () => {
+  const { invoke, calls, walletBalance } = fixture({ queueEnabled: true });
+  const requestId = "20000000-0000-4000-8000-000000000003";
+  equal(
+    (await invoke({ action: "generate", requestId, queueOnly: true })).status,
+    202,
+  );
+  equal(
+    (await invoke({
+      action: "cancel_queue",
+      requestId,
+      user: "another-account",
+    })).status,
+    200,
+  );
+  equal(calls.find((call) => call.path.endsWith("/cancel"))?.data, {
+    userId: user,
+    requestId,
+  });
+  equal(calls.filter((call) => /_(reserve|settle)$/.test(call.path)), []);
+  equal(walletBalance(), 5000);
+});
 
 Deno.test("metering uses the authenticated account and server-side model", async () => {
   const { invoke, calls } = fixture();

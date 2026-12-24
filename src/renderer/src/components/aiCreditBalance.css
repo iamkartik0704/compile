@@ -1,3 +1,12 @@
+.ai-credit-queue-status {
+  margin: 0;
+  padding: 6px 9px;
+  border-inline-start: 2px solid var(--border-focus);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .ai-credit-balance {
   display: flex;
   flex-wrap: wrap;

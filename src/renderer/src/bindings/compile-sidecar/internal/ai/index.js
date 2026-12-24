@@ -7,6 +7,7 @@ export {
     CustomConfig,
     DebuggerResult,
     ExtractedFile,
+    HostedConfig,
     ImageBase64Result,
     PromptConfig,
     PromptResult,
