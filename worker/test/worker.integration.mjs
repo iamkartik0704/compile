@@ -16,6 +16,7 @@ const secret = "integration-only-shared-origin-secret-00001";
 const keys = { a: "a".repeat(40), b: "b".repeat(40), c: "c".repeat(40), rotatedA: "d".repeat(40) };
 const model = "qwen2.5-coder:7b";
 const sha = value => createHash("sha256").update(value).digest("hex");
+const burstKeys = Array.from({ length: 50 }, (_, index) => sha("isolated-burst-user-" + index));
 
 async function listen(server) {
   server.listen(0, "127.0.0.1");
@@ -29,6 +30,8 @@ test("real Worker runtime enforces auth, quota and slots and meters both respons
   const streamStarted = new Promise(resolve => { beginStream = resolve; });
   let endStream;
   const continueStream = new Promise(resolve => { endStream = resolve; });
+  let releaseBurst;
+  const burstGate = new Promise(resolve => { releaseBurst = resolve; });
   const observed = [];
   const upstream = createServer(async (request, response) => {
     if (request.headers["x-internal-secret"] !== secret || request.headers.authorization) {
@@ -51,8 +54,12 @@ test("real Worker runtime enforces auth, quota and slots and meters both respons
       response.destroy();
       return;
     }
-    beginStream();
-    await continueStream;
+    if (payload.messages[0].content === "burst") {
+      await burstGate;
+    } else {
+      beginStream();
+      await continueStream;
+    }
     response.write('data: {"usage":{"total_');
     response.end('tokens":37}}\r\n\r\ndata: [DONE]\r\n\r\n');
   });
@@ -72,6 +79,7 @@ test("real Worker runtime enforces auth, quota and slots and meters both respons
   let worker;
   t.after(async () => {
     endStream();
+    releaseBurst();
     upstream.closeAllConnections();
     await new Promise(resolve => upstream.close(resolve));
     if (worker && worker.exitCode === null) {
@@ -81,12 +89,16 @@ test("real Worker runtime enforces auth, quota and slots and meters both respons
     }
     await rm(dir, { recursive: true, force: true, maxRetries: 5 });
   });
-  for (const [name, key] of Object.entries(keys)) {
+  const accounts = Object.entries(keys).map(([name, key]) => {
     const userId = name === "rotatedA" ? "a" : name;
-    await exec(process.execPath, [cli, "kv", "key", "put", "--local", "--binding", "USERS_KV", ...args,
-      "key:" + sha(key), JSON.stringify({ enabled: true, userId, dailyTokenQuota: userId === "b" ? 1000 : 100 }),
-    ], { env });
+    return { key: "key:" + sha(key), value: JSON.stringify({ enabled: true, userId, dailyTokenQuota: userId === "b" ? 1000 : 100 }) };
+  });
+  for (const [index, key] of burstKeys.entries()) {
+    accounts.push({ key: "key:" + sha(key), value: JSON.stringify({ enabled: true, userId: "burst-" + index }) });
   }
+  const seed = join(dir, "accounts.json");
+  await writeFile(seed, JSON.stringify(accounts));
+  await exec(process.execPath, [cli, "kv", "bulk", "put", seed, "--local", "--binding", "USERS_KV", ...args], { env });
   worker = spawn(process.execPath, [cli, "dev", "--local", "--show-interactive-dev-session=false",
     "--ip", "127.0.0.1", "--port", String(workerPort), ...args], { env });
   let logs = "";
@@ -165,4 +177,21 @@ test("real Worker runtime enforces auth, quota and slots and meters both respons
     await delay(350);
   }
   assert.equal(synced, "77");
+
+  // Hold both upstream streams open until all 50 callers receive their admission result.
+  const burst = await Promise.all(burstKeys.map(key => post(key, {
+    stream: true, messages: [{ role: "user", content: "burst" }],
+  })));
+  releaseBurst();
+  const accepted = burst.filter(reply => reply.status === 200);
+  const busy = burst.filter(reply => reply.status === 503);
+  assert.equal(accepted.length, 2);
+  assert.equal(busy.length, 48);
+  assert.equal(observed.filter(payload => payload.messages[0].content === "burst").length, 2);
+  for (const reply of busy) {
+    assert.equal(reply.headers.get("Retry-After"), "5");
+    assert.equal((await reply.json()).error.code, "inference_busy");
+  }
+  for (const reply of accepted) assert.match(await reply.text(), /total_tokens":37/);
+  t.diagnostic("50 distinct users: 2 streamed completions, 48 busy responses, 2 upstream generation requests");
 });
