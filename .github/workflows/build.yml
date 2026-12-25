@@ -92,7 +92,7 @@ jobs:
           SUPABASE_PUBLIC_URL: ${{ vars.VITE_SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_VALUE: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           VITE_COMPILE_AI_CREDITS: ${{ vars.VITE_COMPILE_AI_CREDITS }}
-          VITE_COMPILE_CLOUD_WORKSPACE_URL: ${{ vars.VITE_COMPILE_CLOUD_WORKSPACE_URL }}
+          VITE_COMPILE_CLOUD_WORKSPACE_URL: ${{ !startsWith(github.ref, 'refs/tags/') && vars.VITE_COMPILE_CLOUD_WORKSPACE_URL || '' }}
         run: |
           docker build --target runtime --build-arg SUPABASE_PUBLIC_URL --build-arg SUPABASE_PUBLISHABLE_VALUE --build-arg VITE_COMPILE_AI_CREDITS --build-arg VITE_COMPILE_CLOUD_WORKSPACE_URL -t compile-wails:ci .
           bash docker/smoke-test.sh compile-wails:ci
@@ -123,7 +123,7 @@ jobs:
       matrix:
         include:
           - { runner: windows-2025, target: windows-amd64, output: 'output/windows/*.exe' }
-          - { runner: macos-26, target: macos-arm64, output: 'output/macos-arm64/*.zip' }
+          - { runner: macos-15, target: macos-arm64, output: 'output/macos-arm64/*.zip' }
           - { runner: macos-15-intel, target: macos-amd64, output: 'output/macos-amd64/*.zip' }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -146,7 +146,7 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           VITE_COMPILE_AI_CREDITS: ${{ vars.VITE_COMPILE_AI_CREDITS }}
-          VITE_COMPILE_CLOUD_WORKSPACE_URL: ${{ vars.VITE_COMPILE_CLOUD_WORKSPACE_URL }}
+          VITE_COMPILE_CLOUD_WORKSPACE_URL: ${{ !startsWith(github.ref, 'refs/tags/') && vars.VITE_COMPILE_CLOUD_WORKSPACE_URL || '' }}
       - run: go mod verify
       - run: go test . ./internal/... ./cmd/...
       - run: go vet . ./internal/... ./cmd/...
