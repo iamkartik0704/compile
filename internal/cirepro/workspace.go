@@ -39,10 +39,7 @@ func WorkspaceTest(ctx context.Context, archive io.Reader, runner, projectDir st
 	return workspaceTestResult(result), nil
 }
 
-// NodeWorkspaceImage and NodeWorkspaceAdapter keep cloud and local verification
-// on the same pinned runtime and structured test protocol.
-func NodeWorkspaceImage() string { return nodeImage }
-
+// NodeWorkspaceAdapter keeps cloud and local verification on the same structured test protocol.
 func NodeWorkspaceAdapter() string { return nodeAdapter }
 
 func ParseNodeWorkspaceResult(output []byte, exitCode int) (WorkspaceTestResult, error) {

@@ -75,6 +75,11 @@ jobs:
       - run: node --test dev-fixtures/cpp-replay.test.mjs dev-fixtures/workbench-themes.test.mjs
       - name: Test the AI credits Edge Function
         run: npx --yes deno@2.9.10 test supabase/functions/ai-credits
+      - name: Verify offline workspace tests on a networked container
+        run: |
+          docker run --rm --platform linux/amd64 --mount "type=bind,source=$PWD/internal,target=/check,readonly" \
+            --entrypoint node node@sha256:6d0f2491e51b4048eed896495be5b492622e469ccfd8f232ca01304ad639c40c \
+            /check/cloudworkspace/runner/smoke.cjs
       - name: Test the metered inference Worker
         working-directory: worker
         run: |

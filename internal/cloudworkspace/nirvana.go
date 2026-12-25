@@ -21,7 +21,12 @@ import (
 //go:embed sandbox.cjs
 var sandboxScript string
 
+//go:embed runner/isolated-runner.c
+var isolationSource string
+
 const nirvanaAPI = "https://api.nirvanalabs.io"
+const nirvanaNodeImage = "node@sha256:6d0f2491e51b4048eed896495be5b492622e469ccfd8f232ca01304ad639c40c"
+const isolatedRunnerVersion = "compile-seccomp-amd64-v1"
 
 var uuid = regexp.MustCompile(`^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
 var signedSandboxPath = regexp.MustCompile(`^/v1/sandbox_vm_endpoints/[a-f0-9-]+/8080/[0-9]+/[A-Za-z0-9_.~-]+$`)
@@ -59,10 +64,9 @@ func (n Nirvana) Test(ctx context.Context, archive io.Reader, runner, dir string
 		return result, errors.New("the Nirvana runner requires Node.js")
 	}
 	payload, err := json.Marshal(map[string]any{
-		"image":          map[string]string{"uri": cirepro.NodeWorkspaceImage()},
-		"entrypoint":     []string{"node", "-e", sandboxScript, cirepro.NodeWorkspaceAdapter(), dir},
+		"image":          map[string]string{"uri": nirvanaNodeImage},
+		"entrypoint":     []string{"node", "-e", sandboxScript, isolationSource, cirepro.NodeWorkspaceAdapter(), dir},
 		"resourceLimits": map[string]string{"cpu": "1", "memory": "2Gi"},
-		"networkPolicy":  map[string]any{"defaultAction": "deny", "egress": []any{}},
 		"extensions":     map[string]string{"nirvana.sandbox_vm_id": n.sandboxVM},
 		"timeout":        240,
 	})
@@ -137,13 +141,16 @@ func (n Nirvana) Test(ctx context.Context, archive io.Reader, runner, dir string
 				resp.Body.Close()
 				if resp.StatusCode == http.StatusOK {
 					cancel()
+					if resp.Header.Get("X-Compile-Isolation") != isolatedRunnerVersion {
+						return result, errors.New("the Nirvana test runner did not confirm outbound isolation")
+					}
 					break
 				}
 			}
 		}
 		cancel()
 		if attempt >= 12 || !sleep(ctx, time.Second) {
-			return result, errors.New("the Nirvana test runner did not start")
+			return result, errors.New("the Nirvana test runner did not confirm outbound isolation")
 		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, signed.String()+"/test", archive)
