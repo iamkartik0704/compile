@@ -63,7 +63,7 @@ type Result struct {
 }
 
 type Completer func(context.Context, string) (string, error)
-type testRunner func(context.Context, io.Reader, string, string) (cirepro.WorkspaceTestResult, error)
+type TestRunner func(context.Context, io.Reader, string, string) (cirepro.WorkspaceTestResult, error)
 
 type action struct {
 	Tool        string `json:"tool"`
@@ -99,9 +99,15 @@ func Run(ctx context.Context, dir string, req Request, complete Completer, progr
 	return run(ctx, dir, req, complete, progress, cirepro.WorkspaceTest)
 }
 
-func run(ctx context.Context, dir string, req Request, complete Completer, progress func(Progress), tests testRunner) (Result, error) {
+func run(ctx context.Context, dir string, req Request, complete Completer, progress func(Progress), tests TestRunner) (Result, error) {
+	return runSnapshot(ctx, req, complete, progress, tests, func(ctx context.Context) (snapshot, error) {
+		return capture(ctx, dir)
+	})
+}
+
+func runSnapshot(ctx context.Context, req Request, complete Completer, progress func(Progress), tests TestRunner, load func(context.Context) (snapshot, error)) (Result, error) {
 	req.Task = strings.TrimSpace(req.Task)
-	if dir == "" || req.Task == "" || len(req.Task) > maxObservation {
+	if req.Task == "" || len(req.Task) > maxObservation {
 		return Result{}, errors.New("open a repository and enter a task of up to 8 KiB")
 	}
 	if req.ProjectDir == "" {
@@ -126,7 +132,7 @@ func run(ctx context.Context, dir string, req Request, complete Completer, progr
 		}
 	}
 	report(Progress{Tool: "snapshot"})
-	source, err := capture(ctx, dir)
+	source, err := load(ctx)
 	if err != nil {
 		return Result{}, err
 	}
@@ -312,7 +318,7 @@ func resolveRunner(s snapshot, dir, runner string) string {
 	return "none"
 }
 
-func runTests(ctx context.Context, w workspace, runner, dir string, tests testRunner) Verification {
+func runTests(ctx context.Context, w workspace, runner, dir string, tests TestRunner) Verification {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	out := Verification{Status: "error", Runner: runner}

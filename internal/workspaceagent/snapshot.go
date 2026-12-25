@@ -40,6 +40,10 @@ type snapshot struct {
 }
 
 func capture(ctx context.Context, dir string) (snapshot, error) {
+	return captureFiles(ctx, dir, maxSourceBytes)
+}
+
+func captureFiles(ctx context.Context, dir string, sizeLimit int64) (snapshot, error) {
 	// Only the explicitly open checkout is in scope, including in linked worktrees.
 	prefix, err := process.BackgroundCommand(ctx, "git", "-C", dir, "rev-parse", "--show-prefix").Output()
 	if err != nil || len(bytes.TrimSpace(prefix)) != 0 {
@@ -72,7 +76,7 @@ func capture(ctx context.Context, dir string) (snapshot, error) {
 	}
 
 	s := snapshot{files: make(map[string]sourceFile)}
-	remaining := int64(maxSourceBytes)
+	remaining := sizeLimit
 	listed := 0
 	for entry := range bytes.SplitSeq(raw, []byte{0}) {
 		if err := ctx.Err(); err != nil {

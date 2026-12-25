@@ -1,0 +1,35 @@
+import { creditsEnabled } from './aiCredits'
+import { supabase } from '../lib/supabase'
+
+const origin = import.meta.env.VITE_COMPILE_CLOUD_WORKSPACE_URL
+export const cloudWorkspaceEnabled = creditsEnabled && Boolean(origin)
+
+export async function cloudWorkspace(action, { id = '', workspace = '', request = {} } = {}) {
+  const { data, error } = await supabase.auth.getSession()
+  if (error || !data.session?.access_token) throw new Error('Sign in to use cloud workspace tasks.')
+  return window.api.cloudWorkspaceTask(origin, data.session.access_token, action, id, workspace, {
+    task: '', runner: 'node', projectDir: '', ...request
+  })
+}
+
+export function localCloudTask(id) {
+  try {
+    return JSON.parse(localStorage.getItem('compile.cloud.task.' + id)) ?? {}
+  } catch {
+    return {}
+  }
+}
+
+export function saveLocalCloudTask(id, details) {
+  try {
+    const prefix = 'compile.cloud.task.'
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(prefix) && localCloudTask(key.slice(prefix.length)).expiry < Date.now()) {
+        localStorage.removeItem(key)
+      }
+    }
+    localStorage.setItem(prefix + id, JSON.stringify({ ...details, expiry: Date.now() + 86_400_000 }))
+  } catch {
+    // The server keeps the job even on a device that cannot save its review mapping.
+  }
+}

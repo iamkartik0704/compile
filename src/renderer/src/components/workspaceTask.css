@@ -38,6 +38,38 @@
 .workspace-task-options label { display: grid; min-width: 0; gap: .25rem; }
 .workspace-task-options small { grid-column: 1 / -1; }
 
+.workspace-task-options .workspace-background-option {
+  display: flex;
+  align-items: center;
+  grid-column: 1 / -1;
+}
+
+.cloud-workspace-tasks {
+  max-block-size: min(42vh, 28rem);
+  overflow: auto;
+  margin-block: .35rem;
+}
+
+.cloud-task-actions {
+  display: flex;
+  gap: .4rem;
+}
+
+.cloud-task-select {
+  display: grid;
+  min-width: 0;
+  gap: .25rem;
+}
+
+.cloud-task-select select {
+  min-width: 0;
+  color: var(--text-primary);
+  background: var(--bg-deep);
+  border: 1px solid var(--border-base);
+  border-radius: 5px;
+  padding: .3rem .5rem;
+}
+
 .workspace-task-settings :is(button, input, select),
 .workspace-task-result button {
   min-width: 0;

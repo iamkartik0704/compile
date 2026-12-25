@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"compile-sidecar/internal/ai"
+	"compile-sidecar/internal/cloudworkspace"
 	"compile-sidecar/internal/keyring"
 	"compile-sidecar/internal/workspaceagent"
 
@@ -83,6 +84,27 @@ func (s *AIService) ApplyWorkspaceEdit(workspace string, edit workspaceagent.Edi
 		return errors.New("reopen the workspace that owns this proposal")
 	}
 	return workspaceagent.Apply(root, edit)
+}
+
+func (s *AIService) CloudWorkspaceTask(ctx context.Context, origin, token, action, id, workspace string, request workspaceagent.Request) (cloudworkspace.Reply, error) {
+	var submission *cloudworkspace.Submission
+	if action == "submit" {
+		if err := workspaceagent.ValidateCloudRequest(request); err != nil {
+			return cloudworkspace.Reply{}, err
+		}
+		root := s.workspace()
+		if !sameWorkspace(workspace, root) {
+			return cloudworkspace.Reply{}, errors.New("the active workspace changed")
+		}
+		snapshot, err := workspaceagent.CaptureCloudSnapshot(ctx, root)
+		if err != nil {
+			return cloudworkspace.Reply{}, err
+		}
+		submission = &cloudworkspace.Submission{
+			ID: id, Label: filepath.Base(root), Request: request, Snapshot: snapshot,
+		}
+	}
+	return cloudworkspace.Request(ctx, origin, token, action, id, submission)
 }
 
 func sameWorkspace(requested, active string) bool {

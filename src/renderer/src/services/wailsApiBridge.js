@@ -648,6 +648,8 @@ export function installWailsApiBridge() {
       CIReplayService.Investigate(id, test, image, includeOutput),
     runWorkspaceTask: (id, workspace, request, config) =>
       AIService.RunWorkspaceTask(id, workspace, request, config),
+    cloudWorkspaceTask: (origin, token, action, id, workspace, request) =>
+      AIService.CloudWorkspaceTask(origin, token, action, id, workspace, request),
     applyWorkspaceEdit: (workspace, edit) => AIService.ApplyWorkspaceEdit(workspace, edit),
     onWorkspaceTaskProgress: (callback) => Events.On("workspace-task-progress", ({ data }) => {
       if (Array.isArray(data)) callback(data[0], data[1]);

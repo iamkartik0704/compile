@@ -34,7 +34,23 @@ func (c *Client) callHosted(ctx context.Context, prompt string, cfg PromptConfig
 	if hosted == nil || hosted.AccessToken == "" || hosted.PublishableKey == "" {
 		return errors.New("sign in to use Compile AI credits")
 	}
+	return callHostedRequest(ctx, prompt, *hosted, "", cfg.workspaceStep, func(state string) {
+		if queueEventID.MatchString(cfg.QueueEventID) {
+			c.emitChunk("hosted-ai-queue:"+cfg.QueueEventID, state)
+		}
+	}, emit)
+}
 
+// CompleteBackgroundStep uses the same queue protocol as a desktop workspace
+// task. Only the trusted job server can authorize a turn on an owner's behalf.
+func CompleteBackgroundStep(ctx context.Context, config HostedConfig, owner, secret, prompt string, state func(string)) (string, error) {
+	config.AccessToken = secret
+	var output string
+	err := callHostedRequest(ctx, prompt, config, owner, true, state, func(text string) { output = text })
+	return output, err
+}
+
+func callHostedRequest(ctx context.Context, prompt string, hosted HostedConfig, owner string, workspaceStep bool, report func(string), emit func(string)) error {
 	endpoint, err := url.Parse(hosted.ProjectURL)
 	if err != nil || endpoint.User != nil || (endpoint.Path != "" && endpoint.Path != "/") ||
 		endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.ForceQuery {
@@ -47,8 +63,7 @@ func (c *Client) callHosted(ctx context.Context, prompt string, cfg PromptConfig
 		return errors.New("Compile AI credits require a Supabase project URL")
 	}
 	endpoint.Path = "/functions/v1/ai-credits"
-	client := *c.streamClient
-	client.Transport = http.DefaultTransport
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	var random [16]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return errors.New("could not create the hosted AI request ID")
@@ -78,7 +93,12 @@ func (c *Client) callHosted(ctx context.Context, prompt string, cfg PromptConfig
 		if err != nil {
 			return 0, 0, result, errors.New("could not prepare the hosted AI request")
 		}
-		req.Header.Set("Authorization", "Bearer "+hosted.AccessToken)
+		if owner != "" {
+			req.Header.Set("X-Compile-Background-Owner", owner)
+			req.Header.Set("X-Compile-Background-Key", hosted.AccessToken)
+		} else {
+			req.Header.Set("Authorization", "Bearer "+hosted.AccessToken)
+		}
 		req.Header.Set("apikey", hosted.PublishableKey)
 		req.Header.Set("Content-Type", "application/json")
 		res, err := client.Do(req)
@@ -105,18 +125,16 @@ func (c *Client) callHosted(ctx context.Context, prompt string, cfg PromptConfig
 		return res.StatusCode, time.Duration(min(max(seconds, 1), 5)) * time.Second, result, nil
 	}
 
-	data := message{Action: "generate", RequestID: id, Prompt: prompt, WorkspaceStep: cfg.workspaceStep, QueueOnly: true}
+	data := message{Action: "generate", RequestID: id, Prompt: prompt, WorkspaceStep: workspaceStep, QueueOnly: true}
 	queueCtx, stopQueue := context.WithTimeout(ctx, 300*time.Second)
 	defer stopQueue()
 	queued := false
-	report := func(state string) {
-		if queueEventID.MatchString(cfg.QueueEventID) {
-			c.emitChunk("hosted-ai-queue:"+cfg.QueueEventID, state)
-		}
-	}
+	generated := false
 	defer func() {
 		if queued {
 			report("clear")
+		}
+		if queued || (owner != "" && !generated) {
 			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_, _, _, _ = request(cleanup, message{Action: "cancel_queue", RequestID: id})
@@ -172,6 +190,7 @@ func (c *Client) callHosted(ctx context.Context, prompt string, cfg PromptConfig
 	if result.Text == "" {
 		return errors.New("Compile-hosted AI returned an invalid response")
 	}
+	generated = true
 	emit(result.Text)
 	return nil
 }

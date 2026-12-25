@@ -36,13 +36,37 @@ func WorkspaceTest(ctx context.Context, archive io.Reader, runner, projectDir st
 	if err != nil {
 		return WorkspaceTestResult{}, err
 	}
+	return workspaceTestResult(result), nil
+}
+
+// NodeWorkspaceImage and NodeWorkspaceAdapter keep cloud and local verification
+// on the same pinned runtime and structured test protocol.
+func NodeWorkspaceImage() string { return nodeImage }
+
+func NodeWorkspaceAdapter() string { return nodeAdapter }
+
+func ParseNodeWorkspaceResult(output []byte, exitCode int) (WorkspaceTestResult, error) {
+	if len(output) > maxResults || (exitCode != 0 && exitCode != 1) {
+		return WorkspaceTestResult{}, errors.New("Node did not complete the cloud test suite")
+	}
+	result, err := parseAdapterResults(runConfig{Runner: "node"}, output)
+	if err != nil {
+		return WorkspaceTestResult{}, err
+	}
+	if (exitCode == 0) != (len(result.failures) == 0) {
+		return WorkspaceTestResult{}, errors.New("Node exit status and cloud test results disagree")
+	}
+	return workspaceTestResult(result), nil
+}
+
+func workspaceTestResult(result suiteResult) WorkspaceTestResult {
 	executed := 0
 	for _, ran := range result.tests {
 		if ran {
 			executed++
 		}
 	}
-	return WorkspaceTestResult{Executed: executed, Failures: result.failures}, nil
+	return WorkspaceTestResult{Executed: executed, Failures: result.failures}
 }
 
 type localDocker struct {

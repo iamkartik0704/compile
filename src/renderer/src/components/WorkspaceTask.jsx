@@ -27,18 +27,20 @@ const STATUSES = {
   'not-run': 'Unverified'
 }
 
-export function WorkspaceTaskOptions({ value, onChange, disabled, onClose }) {
+export function WorkspaceTaskOptions({ value, onChange, disabled, onClose, cloudAvailable }) {
+  const cloud = cloudAvailable && value.cloud
   return (
     <div className="workspace-task-settings">
       <details className="workspace-task-config">
         <summary>
           <span>Workspace task</span>
-          <small>{RUNNERS[value.runner]} · {value.projectDir.trim() || 'Repository root'}</small>
+          <small>{cloud ? 'Cloud · Node.js' : RUNNERS[value.runner]} · {value.projectDir.trim() || 'Repository root'}</small>
         </summary>
         <fieldset className="workspace-task-options" aria-label="Workspace task settings" disabled={disabled}>
           <label>
             Test runner
-            <select value={value.runner} onChange={(event) => onChange({ ...value, runner: event.target.value })}>
+            <select value={cloud ? 'node' : value.runner} disabled={cloud}
+              onChange={(event) => onChange({ ...value, runner: event.target.value })}>
               {Object.entries(RUNNERS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
           </label>
@@ -47,7 +49,16 @@ export function WorkspaceTaskOptions({ value, onChange, disabled, onClose }) {
             <input value={value.projectDir} onChange={(event) => onChange({ ...value, projectDir: event.target.value })}
               placeholder="." spellCheck={false} />
           </label>
-          <small>Tests use local Docker. The selected AI provider receives excerpts from saved files and test output.</small>
+          {cloudAvailable && (
+            <label className="workspace-background-option">
+              <input type="checkbox" checked={Boolean(cloud)}
+                onChange={event => onChange({ ...value, cloud: event.target.checked })} />
+              Run in background
+            </label>
+          )}
+          <small>{cloud
+            ? 'Uploads up to 4 MiB of saved workspace files for cloud tests. Uses Compile AI credits and keeps the result for 24 hours.'
+            : 'Tests use local Docker. The selected AI provider receives excerpts from saved files and test output.'}</small>
         </fieldset>
       </details>
       <button className="workspace-task-exit" type="button" onClick={onClose} disabled={disabled} aria-label="Exit workspace task">×</button>
