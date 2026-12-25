@@ -26,6 +26,7 @@ function fixture(
     couponStatus?: string;
     unverifiedEmail?: boolean;
     queueEnabled?: boolean;
+    backgroundEnabled?: boolean;
     loseSettlementReply?: boolean;
   } = {},
 ) {
@@ -51,6 +52,10 @@ function fixture(
       ? "a".repeat(64)
       : undefined,
     COMPILE_STARTER_COUPON_CODE: options.couponCode,
+    COMPILE_BACKGROUND_TASK_KEY: options.backgroundEnabled
+      ? "b".repeat(64)
+      : undefined,
+    COMPILE_CLOUD_ALLOWED_USERS: options.backgroundEnabled ? user : undefined,
     ...(options.liveCheckout
       ? {
         COMPILE_RAZORPAY_MODE: "live",
@@ -162,8 +167,67 @@ function fixture(
         body: JSON.stringify(body),
       }),
     );
-  return { invoke, calls, walletBalance: () => wallet };
+  const background = (body: object, key = "b".repeat(64), owner = user) =>
+    handler(
+      new Request("http://localhost/functions/v1/ai-credits", {
+        method: "POST",
+        headers: {
+          "X-Compile-Background-Key": key,
+          "X-Compile-Background-Owner": owner,
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+  return { invoke, background, calls, walletBalance: () => wallet };
 }
+
+Deno.test("background turns require an allowlisted owner, use the shared queue and settle only once", async () => {
+  const { background, calls, walletBalance } = fixture({
+    backgroundEnabled: true,
+    queueEnabled: true,
+    loseSettlementReply: true,
+  });
+  const body = {
+    action: "generate",
+    requestId: "20000000-0000-4000-8000-000000000005",
+    prompt: "read the file",
+  };
+  equal((await background(body, "c".repeat(64))).status, 401);
+  equal(
+    (await background(
+      body,
+      "b".repeat(64),
+      "30000000-0000-0000-0000-000000000000",
+    )).status,
+    403,
+  );
+  equal((await background({ ...body, action: "checkout" })).status, 403);
+  equal((await background({ ...body, requestId: undefined })).status, 403);
+  equal(calls, []);
+  equal((await background({ ...body, queueOnly: true })).status, 202);
+  equal((await background({ ...body, queueOnly: true })).status, 200);
+  equal(walletBalance(), 5000);
+  equal(calls.filter((call) => call.path.endsWith("_reserve")), []);
+  equal(await (await background(body)).json(), { text: "Hello", charged: 47 });
+  equal((await background(body)).status, 409);
+  equal(walletBalance(), 4953);
+  equal(
+    calls.filter((call) => call.path.endsWith("_reserve")).map((call) =>
+      call.data.p_user
+    ),
+    [user],
+  );
+  equal(
+    calls.filter((call) =>
+      call.path === "/v1/responses" || call.path === "/auth/v1/user"
+    ),
+    [],
+  );
+  equal(
+    (await fixture({ backgroundEnabled: true }).background(body)).status,
+    503,
+  );
+});
 
 Deno.test("queued wallet generation reserves once and settles once even after a lost reply", async () => {
   const { invoke, calls, walletBalance } = fixture({

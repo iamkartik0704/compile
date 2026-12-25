@@ -6,6 +6,8 @@
 4. Describe the task. The activity log shows when Compile searches, reads, stages edits, and launches tests. The stop button cancels the provider call and any active test container.
 5. Read the verification result and open each proposed diff. **Apply edit** writes that file after checking its original content against the snapshot. **Reject** discards the proposal for that file. Review results and proposed diffs are held in the current app session.
 
+For a configured desktop build, **Compile AI (credits)** also offers [background Node.js tasks](cloud-workspace.md).
+
 ## Test runners
 
 | Runner | Suite |

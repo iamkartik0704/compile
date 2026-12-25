@@ -7,6 +7,7 @@ const defaultInferenceLimit = 2;
 const capacityRetrySeconds = 5;
 const queueRetrySeconds = 3;
 const requestIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const backgroundKeyPattern = /^[a-f0-9]{64}$/;
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -24,6 +25,19 @@ function json(
     status,
     headers: { ...cors, "Cache-Control": "no-store", ...headers },
   });
+}
+
+function matchesBackgroundKey(actual: string, expected: string) {
+  if (
+    !backgroundKeyPattern.test(actual) || !backgroundKeyPattern.test(expected)
+  ) {
+    return false;
+  }
+  let difference = 0;
+  for (let i = 0; i < 64; i++) {
+    difference |= actual.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return difference === 0;
 }
 
 async function readBody(req: Request) {
@@ -86,6 +100,12 @@ export function createHandler(
   const model = env("COMPILE_CREDIT_MODEL")?.trim();
   const queueOrigin = env("COMPILE_INFERENCE_QUEUE_ORIGIN")?.trim();
   const queueKey = env("COMPILE_INFERENCE_QUEUE_KEY")?.trim();
+  const backgroundKey = env("COMPILE_BACKGROUND_TASK_KEY")?.trim() ?? "";
+  const backgroundUsers = new Set(
+    (env("COMPILE_CLOUD_ALLOWED_USERS") ?? "").split(",").map((id) =>
+      id.trim()
+    ),
+  );
   const queueConfigured = Boolean(queueOrigin || queueKey);
   const queue = (() => {
     try {
@@ -200,32 +220,62 @@ export function createHandler(
       if (new URL(req.url).pathname.endsWith("/razorpay-webhook")) {
         return json(await checkout.webhook(req));
       }
-      const authorization = req.headers.get("Authorization") ?? "";
-      if (!/^Bearer [^\s,]+$/i.test(authorization)) {
-        throw new RequestError(401, "Sign in to use Compile AI credits.");
-      }
-      const auth = await request(`${supabase}/auth/v1/user`, {
-        headers: { apikey: serviceRole, Authorization: authorization },
-        redirect: "error",
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (auth.status === 401 || auth.status === 403) {
-        throw new RequestError(
-          401,
-          "Your session expired. Sign in to use Compile AI credits.",
-        );
-      }
-      if (!auth.ok) {
-        throw new RequestError(
-          503,
-          "Account verification is temporarily unavailable.",
-        );
-      }
-      const user = await auth.json();
-      if (!user.id || user.is_anonymous) {
-        throw new RequestError(401, "Sign in to use Compile AI credits.");
+      const backgroundOwner = req.headers.get("X-Compile-Background-Owner");
+      const background = backgroundOwner !== null ||
+        req.headers.has("X-Compile-Background-Key");
+      let user;
+      if (background) {
+        if (
+          !requestIdPattern.test(backgroundOwner ?? "") ||
+          !matchesBackgroundKey(
+            req.headers.get("X-Compile-Background-Key") ?? "",
+            backgroundKey,
+          )
+        ) throw new RequestError(401, "Invalid background task credential.");
+        if (!backgroundUsers.has(backgroundOwner!)) {
+          throw new RequestError(
+            403,
+            "Cloud tasks are unavailable for this account.",
+          );
+        }
+        if (!queue) throw new RequestError(503, "The AI queue is unavailable.");
+        user = { id: backgroundOwner };
+      } else {
+        const authorization = req.headers.get("Authorization") ?? "";
+        if (!/^Bearer [^\s,]+$/i.test(authorization)) {
+          throw new RequestError(401, "Sign in to use Compile AI credits.");
+        }
+        const auth = await request(`${supabase}/auth/v1/user`, {
+          headers: { apikey: serviceRole, Authorization: authorization },
+          redirect: "error",
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (auth.status === 401 || auth.status === 403) {
+          throw new RequestError(
+            401,
+            "Your session expired. Sign in to use Compile AI credits.",
+          );
+        }
+        if (!auth.ok) {
+          throw new RequestError(
+            503,
+            "Account verification is temporarily unavailable.",
+          );
+        }
+        user = await auth.json();
+        if (!user.id || user.is_anonymous) {
+          throw new RequestError(401, "Sign in to use Compile AI credits.");
+        }
       }
       const data = await readBody(req);
+      if (background) {
+        if (
+          (data.action !== "generate" && data.action !== "cancel_queue") ||
+          typeof data.requestId !== "string" ||
+          !requestIdPattern.test(data.requestId)
+        ) throw new RequestError(403, "Invalid background task action.");
+        data.workspaceStep = true;
+      }
       const account = { p_user: user.id };
       if (data.action === "balance") {
         return json({

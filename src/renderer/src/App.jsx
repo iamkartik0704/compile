@@ -15,6 +15,8 @@ import { CodebaseVisualizer } from './components/CodebaseVisualizer'
 import { DSAExplainer } from './components/DSAExplainer'
 import { CIReplayAttachment, CIReplayTrace } from './components/CIReplayAttachment'
 import { WorkspaceTaskOptions, WorkspaceTaskReview } from './components/WorkspaceTask'
+import CloudWorkspaceTasks from './components/CloudWorkspaceTasks'
+import { cloudWorkspace, cloudWorkspaceEnabled, saveLocalCloudTask } from './services/cloudWorkspace'
 import { AICreditBalance } from './components/AICreditBalance'
 import { creditsEnabled, HOSTED_MODEL, withHostedCredits } from './services/aiCredits'
 import { GitTimeline } from './components/GitTimeline'
@@ -472,6 +474,8 @@ function App() {
   const [workspaceTaskOptions, setWorkspaceTaskOptions] = useState({ runner: 'auto', projectDir: '' })
   const [workspaceTasks, setWorkspaceTasks] = useState({})
   const [workspaceTaskRunning, setWorkspaceTaskRunning] = useState(false)
+  const [cloudTasksOpen, setCloudTasksOpen] = useState(false)
+  const [cloudTaskSelection, setCloudTaskSelection] = useState('')
   const workspaceTaskCall = useRef(null)
 
   const [popoverState, setPopoverState] = useState({
@@ -1942,6 +1946,25 @@ the new code
 
   const runWorkspaceTask = async (chatId, workspace, question, config) => {
     const id = window.crypto.randomUUID()
+    const updateMessage = (values) => updateChatMessages(chatId, previous =>
+      previous.map((message, index) => index === previous.length - 1 ? { ...message, ...values } : message)
+    )
+    if (cloudWorkspaceEnabled && config.model === HOSTED_MODEL && workspaceTaskOptions.cloud) {
+      saveLocalCloudTask(id, { workspace })
+      try {
+        await cloudWorkspace('submit', { id, workspace, request: {
+          task: question, runner: 'node', projectDir: workspaceTaskOptions.projectDir.trim()
+        } })
+        updateMessage({ content: 'Workspace task queued. Open Cloud tasks to follow progress or review the result.' })
+      } catch (err) {
+        updateMessage({ content: err.message || String(err) })
+      } finally {
+        setCloudTaskSelection(id)
+        setCloudTasksOpen(true)
+        setIsStreaming(false)
+      }
+      return
+    }
     const job = { cancelled: false }
     workspaceTaskCall.current = job
     setWorkspaceTaskRunning(true)
@@ -1949,9 +1972,6 @@ the new code
       ...Object.fromEntries(Object.entries(previous).slice(-7)),
       [id]: { workspace, running: true, steps: [] }
     }))
-    const updateMessage = (values) => updateChatMessages(chatId, previous =>
-      previous.map((message, index) => index === previous.length - 1 ? { ...message, ...values } : message)
-    )
     updateMessage({ workspaceTaskId: id })
     let unsubscribe
     try {
@@ -1991,24 +2011,26 @@ the new code
     void job.call?.cancel()
   }
 
-  const reviewWorkspaceEdit = async (id, edit, apply) => {
-    const workspace = workspaceTasks[id]?.workspace
-    if (apply) {
-      const separator = workspace.includes('\\') ? '\\' : '/'
-      const filePath = workspace.replace(/[\\/]+$/, '') + separator + edit.path.replaceAll('/', separator)
-      const openText = window.getOpenFileValue?.(filePath)
-      const normalize = (text) => text.replace(/\r\n/g, '\n')
-      if (openText != null && normalize(openText) !== normalize(edit.before)) {
-        throw new Error('The editor has a different version of this file. Save or discard your changes, then rerun the task.')
-      }
-      await window.api.applyWorkspaceEdit(workspace, {
-        path: edit.path, before: edit.before, after: edit.after, new: edit.new
-      })
-      window.dispatchEvent(new CustomEvent('workspace-edit-saved', {
-        detail: { filePath, before: edit.before, after: edit.after }
-      }))
-      window.dispatchEvent(new Event('refresh-sidebar'))
+  const applyWorkspaceProposal = async (workspace, edit) => {
+    if (!workspace) throw new Error('Reopen this task’s workspace to apply its edits.')
+    const separator = workspace.includes('\\') ? '\\' : '/'
+    const filePath = workspace.replace(/[\\/]+$/, '') + separator + edit.path.replaceAll('/', separator)
+    const openText = window.getOpenFileValue?.(filePath)
+    const normalize = (text) => text.replace(/\r\n/g, '\n')
+    if (openText != null && normalize(openText) !== normalize(edit.before)) {
+      throw new Error('The editor has a different version of this file. Save or discard your changes, then rerun the task.')
     }
+    await window.api.applyWorkspaceEdit(workspace, {
+      path: edit.path, before: edit.before, after: edit.after, new: edit.new
+    })
+    window.dispatchEvent(new CustomEvent('workspace-edit-saved', {
+      detail: { filePath, before: edit.before, after: edit.after }
+    }))
+    window.dispatchEvent(new Event('refresh-sidebar'))
+  }
+
+  const reviewWorkspaceEdit = async (id, edit, apply) => {
+    if (apply) await applyWorkspaceProposal(workspaceTasks[id]?.workspace, edit)
     setWorkspaceTasks(previous => ({
       ...previous,
       [id]: {
@@ -4152,7 +4174,13 @@ the new code
                           )}
                           {workspaceTaskMode && (
                             <WorkspaceTaskOptions value={workspaceTaskOptions} onChange={setWorkspaceTaskOptions}
+                              cloudAvailable={cloudWorkspaceEnabled && selectedModel === HOSTED_MODEL}
                               disabled={isStreaming} onClose={() => setWorkspaceTaskMode(false)} />
+                          )}
+                          {cloudWorkspaceEnabled && cloudTasksOpen && (
+                            <CloudWorkspaceTasks key={cloudTaskSelection} initialId={cloudTaskSelection}
+                              projectRoot={projectRoot} onReview={applyWorkspaceProposal}
+                              onClose={() => setCloudTasksOpen(false)} />
                           )}
                           {attachments.length > 0 && (
                             <div className="composer-attachments">
@@ -4286,6 +4314,10 @@ the new code
                                   aria-pressed={workspaceTaskMode} title="Workspace task" aria-label="Workspace task">
                                   <GitBranch size={16} />
                                 </button>
+                              )}
+                              {cloudWorkspaceEnabled && (
+                                <button type="button" className="toolbar-btn" aria-pressed={cloudTasksOpen}
+                                  onClick={() => setCloudTasksOpen(value => !value)}>Cloud tasks</button>
                               )}
                               <div 
                                 className="meta-model-selector" 

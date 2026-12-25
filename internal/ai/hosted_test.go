@@ -110,3 +110,49 @@ func TestHostedQueueKeepsRequestIDAndSeparatesProgress(t *testing.T) {
 			polls.Load(), generated.Load(), states, err)
 	}
 }
+
+func TestBackgroundStepUsesWorkerCredentialAndKeepsRequestID(t *testing.T) {
+	const owner = "10000000-0000-4000-8000-000000000001"
+	key := strings.Repeat("b", 64)
+	var requestID atomic.Value
+	var generated atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/functions/v1/ai-credits" ||
+			r.Header.Get("X-Compile-Background-Owner") != owner ||
+			r.Header.Get("X-Compile-Background-Key") != key ||
+			r.Header.Get("Authorization") != "" {
+			t.Error("the worker must send its own credential and the task owner without a session token")
+		}
+		var body struct {
+			Action        string
+			RequestID     string
+			WorkspaceStep bool
+			QueueOnly     bool
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			w.WriteHeader(400)
+			return
+		}
+		if !body.WorkspaceStep || body.Action != "generate" || !queueEventID.MatchString(body.RequestID) {
+			t.Error("unexpected background model request")
+		}
+		if body.QueueOnly {
+			requestID.Store(body.RequestID)
+			_, _ = w.Write([]byte(`{"status":"admitted"}`))
+			return
+		}
+		if requestID.Load() != body.RequestID {
+			t.Error("inference and reservation IDs differ")
+		}
+		generated.Add(1)
+		_, _ = w.Write([]byte(`{"text":"finished","charged":47}`))
+	}))
+	defer target.Close()
+	result, err := CompleteBackgroundStep(t.Context(), HostedConfig{
+		ProjectURL: target.URL, PublishableKey: "public-key",
+	}, owner, key, "Finish the task", func(string) {})
+	if err != nil || result != "finished" || generated.Load() != 1 {
+		t.Fatalf("background generation result %q, attempts %d, error %v", result, generated.Load(), err)
+	}
+}

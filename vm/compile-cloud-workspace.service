@@ -1,0 +1,27 @@
+[Unit]
+Description=Compile background workspace tasks
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=compile-cloud-workspace
+StateDirectoryMode=0700
+Environment=COMPILE_CLOUD_DATA_DIR=/var/lib/compile-cloud-workspace
+EnvironmentFile=/etc/compile-cloud-workspace.env
+ExecStart=/usr/local/bin/compile-cloud-workspace
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

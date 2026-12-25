@@ -11,6 +11,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as ai$0 from "../ai/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as cloudworkspace$0 from "../cloudworkspace/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as workspaceagent$0 from "../workspaceagent/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -27,13 +30,28 @@ export function ApplyWorkspaceEdit(workspace, edit) {
 }
 
 /**
+ * @param {string} origin
+ * @param {string} token
+ * @param {string} action
+ * @param {string} id
+ * @param {string} workspace
+ * @param {workspaceagent$0.Request} request
+ * @returns {$CancellablePromise<cloudworkspace$0.Reply>}
+ */
+export function CloudWorkspaceTask(origin, token, action, id, workspace, request) {
+    return $Call.ByID(3477561052, origin, token, action, id, workspace, request).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType0($result);
+    }));
+}
+
+/**
  * @param {string} defaultFilename
  * @param {string} content
  * @returns {$CancellablePromise<$models.ExportChatResult>}
  */
 export function ExportChat(defaultFilename, content) {
     return $Call.ByID(871364759, defaultFilename, content).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType0($result);
+        return $$createType1($result);
     }));
 }
 
@@ -43,7 +61,7 @@ export function ExportChat(defaultFilename, content) {
  */
 export function ExtractFileText(filePath) {
     return $Call.ByID(3110890165, filePath).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType1($result);
+        return $$createType2($result);
     }));
 }
 
@@ -54,7 +72,7 @@ export function ExtractFileText(filePath) {
  */
 export function GetAICompletion(prompt, cfg) {
     return $Call.ByID(2720095817, prompt, cfg).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType2($result);
+        return $$createType3($result);
     }));
 }
 
@@ -64,7 +82,7 @@ export function GetAICompletion(prompt, cfg) {
  */
 export function ListAllModels(forceRefresh) {
     return $Call.ByID(4227621000, forceRefresh).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType5($result);
+        return $$createType6($result);
     }));
 }
 
@@ -75,7 +93,7 @@ export function ListAllModels(forceRefresh) {
  */
 export function ListProviderModels(provider, forceRefresh) {
     return $Call.ByID(1755194140, provider, forceRefresh).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType4($result);
+        return $$createType5($result);
     }));
 }
 
@@ -85,7 +103,7 @@ export function ListProviderModels(provider, forceRefresh) {
  */
 export function ReadImageBase64(filePath) {
     return $Call.ByID(2805682043, filePath).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType6($result);
+        return $$createType7($result);
     }));
 }
 
@@ -98,7 +116,7 @@ export function ReadImageBase64(filePath) {
  */
 export function RunWorkspaceTask(id, workspace, request, cfg) {
     return $Call.ByID(2365554704, id, workspace, request, cfg).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType7($result);
+        return $$createType8($result);
     }));
 }
 
@@ -107,7 +125,7 @@ export function RunWorkspaceTask(id, workspace, request, cfg) {
  */
 export function SelectFilesForChat() {
     return $Call.ByID(23004487).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType8($result);
+        return $$createType9($result);
     }));
 }
 
@@ -118,7 +136,7 @@ export function SelectFilesForChat() {
  */
 export function SendAIPrompt(prompt, cfg) {
     return $Call.ByID(4048713621, prompt, cfg).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType9($result);
+        return $$createType10($result);
     }));
 }
 
@@ -129,7 +147,7 @@ export function SendAIPrompt(prompt, cfg) {
  */
 export function SendInlineAIPrompt(prompt, cfg) {
     return $Call.ByID(590506528, prompt, cfg).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType9($result);
+        return $$createType10($result);
     }));
 }
 
@@ -140,19 +158,20 @@ export function SendInlineAIPrompt(prompt, cfg) {
  */
 export function StreamAIDebugger(prompt, cfg) {
     return $Call.ByID(4029559230, prompt, cfg).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType10($result);
+        return $$createType11($result);
     }));
 }
 
 // Private type creation functions
-const $$createType0 = $models.ExportChatResult.createFrom;
-const $$createType1 = ai$0.ExtractedFile.createFrom;
-const $$createType2 = ai$0.CompletionResult.createFrom;
-const $$createType3 = ai$0.ProviderModel.createFrom;
-const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = $Create.Map($Create.Any, $$createType4);
-const $$createType6 = ai$0.ImageBase64Result.createFrom;
-const $$createType7 = workspaceagent$0.Result.createFrom;
-const $$createType8 = $models.SelectFilesResult.createFrom;
-const $$createType9 = ai$0.PromptResult.createFrom;
-const $$createType10 = ai$0.DebuggerResult.createFrom;
+const $$createType0 = cloudworkspace$0.Reply.createFrom;
+const $$createType1 = $models.ExportChatResult.createFrom;
+const $$createType2 = ai$0.ExtractedFile.createFrom;
+const $$createType3 = ai$0.CompletionResult.createFrom;
+const $$createType4 = ai$0.ProviderModel.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $Create.Map($Create.Any, $$createType5);
+const $$createType7 = ai$0.ImageBase64Result.createFrom;
+const $$createType8 = workspaceagent$0.Result.createFrom;
+const $$createType9 = $models.SelectFilesResult.createFrom;
+const $$createType10 = ai$0.PromptResult.createFrom;
+const $$createType11 = ai$0.DebuggerResult.createFrom;
