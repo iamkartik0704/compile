@@ -4,7 +4,7 @@ Unicode True
 !define APP_NAME "comπle Editor"
 !define APP_EXE "compile.exe"
 !ifndef APP_VERSION
-  !define APP_VERSION "2.0.7"
+  !define APP_VERSION "2.0.8"
 !endif
 !define PUBLISHER "Kartik Chawla"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\CompileEditor"

@@ -97,7 +97,7 @@ When publisher credentials are unavailable, a maintainer can approve unsigned st
 Download the exact Windows installer and checksum manifest from the draft. Use a Windows machine with current Microsoft Defender protections enabled and run the check before publishing the release or changing website links.
 
 ```powershell
-pwsh -NoProfile -File scripts/verify-windows-release.ps1 -Installer ./compile-setup-2.0.7.exe -ChecksumFile ./SHA256SUMS.txt
+pwsh -NoProfile -File scripts/verify-windows-release.ps1 -Installer ./compile-setup-2.0.8.exe -ChecksumFile ./SHA256SUMS.txt
 ```
 
 Keep the draft unpublished if Defender quarantines the file, the scan fails, or the checksum differs. Record the package SHA-256 and detection name for investigation. The GitHub Actions install smoke test does not replace this check.
