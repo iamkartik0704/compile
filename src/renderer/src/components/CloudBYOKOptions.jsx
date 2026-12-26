@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestCredits } from '../services/aiCredits'
-import { cloudBYOKDirectEnabled, cloudKeyProviders } from '../services/cloudWorkspace'
+import { availableCloudKeyProviders } from '../services/cloudWorkspace'
 
 const passMessages = {
   insufficient_credits: 'Add Compile credits before buying the day pass.',
@@ -63,7 +63,7 @@ export default function CloudBYOKOptions({
   }
 
   const active = Boolean(pass?.expiresAt && Date.parse(pass.expiresAt) > Date.now())
-  const { name, model } = cloudKeyProviders[provider]
+  const { name, model, direct } = availableCloudKeyProviders[provider]
   return (
     <div className="workspace-byok-options">
       {active ? (
@@ -79,23 +79,21 @@ export default function CloudBYOKOptions({
         <small>{passMessages[pass?.status] ?? (message ? '' : 'Checking your cloud day pass…')}</small>
       )}
       {message && <small role="status">{message}</small>}
-      {cloudBYOKDirectEnabled && (
-        <label>
-          AI provider
-          <select value={provider} onChange={event => onProvider(event.target.value)}>
-            {Object.entries(cloudKeyProviders).map(([id, option]) => (
-              <option value={id} key={id}>{option.name} · {option.model}</option>
-            ))}
-          </select>
-        </label>
-      )}
+      <label>
+        Model
+        <select value={provider} onChange={event => onProvider(event.target.value)}>
+          {Object.entries(availableCloudKeyProviders).map(([id, option]) => (
+            <option value={id} key={id}>{option.model} · {option.name}</option>
+          ))}
+        </select>
+      </label>
       <label>
         {name} API key
         <input type="password" autoComplete="off" spellCheck={false} maxLength={193} ref={keyInput}
           onChange={() => { if (consent) onConsent(false) }} />
       </label>
       <small>
-        {provider === 'openrouter' ? 'Use a key with a spending limit.' : 'Use a dedicated key and set a provider spending limit if available.'}
+        {direct ? 'Use a dedicated key and set a provider spending limit if available.' : 'Use an OpenRouter inference key with a spending limit.'}
         {' '}Compile keeps the key in worker memory for this task. {name} bills your account for {model} calls.
       </small>
       <label className="workspace-background-option">

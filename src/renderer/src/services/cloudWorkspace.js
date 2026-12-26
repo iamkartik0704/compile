@@ -7,9 +7,15 @@ export const cloudBYOKEnabled = cloudWorkspaceEnabled && import.meta.env.VITE_CO
 export const cloudBYOKDirectEnabled = cloudBYOKEnabled && import.meta.env.VITE_COMPILE_CLOUD_BYOK_DIRECT === 'true'
 export const cloudKeyProviders = {
   openrouter: { name: 'OpenRouter', model: 'Qwen3 Coder Next' },
-  anthropic: { name: 'Anthropic', model: 'Claude Haiku 5.5' },
-  groq: { name: 'Groq', model: 'GPT-OSS 20B' },
+  'openrouter-deepseek': { name: 'OpenRouter', model: 'DeepSeek V4.1 Flash' },
+  'openrouter-gemini': { name: 'OpenRouter', model: 'Google Gemini 3.5 Flash' },
+  'openrouter-openai': { name: 'OpenRouter', model: 'OpenAI GPT-OSS 120B' },
+  anthropic: { name: 'Anthropic', model: 'Claude Haiku 5.5', direct: true },
+  groq: { name: 'Groq', model: 'GPT-OSS 20B', direct: true },
 }
+export const availableCloudKeyProviders = Object.fromEntries(
+  Object.entries(cloudKeyProviders).filter(([, provider]) => !provider.direct || cloudBYOKDirectEnabled)
+)
 
 export async function cloudWorkspace(action, { id = '', workspace = '', request = {}, byok = null, expectedOwner = null } = {}) {
   const { data, error } = await supabase.auth.getSession()

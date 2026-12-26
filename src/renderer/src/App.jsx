@@ -16,7 +16,9 @@ import { DSAExplainer } from './components/DSAExplainer'
 import { CIReplayAttachment, CIReplayTrace } from './components/CIReplayAttachment'
 import { WorkspaceTaskOptions, WorkspaceTaskReview } from './components/WorkspaceTask'
 import CloudWorkspaceTasks from './components/CloudWorkspaceTasks'
-import { cloudBYOKDirectEnabled, cloudBYOKEnabled, cloudKeyProviders, cloudWorkspace, cloudWorkspaceEnabled, saveLocalCloudTask } from './services/cloudWorkspace'
+import {
+  availableCloudKeyProviders, cloudBYOKEnabled, cloudWorkspace, cloudWorkspaceEnabled, saveLocalCloudTask,
+} from './services/cloudWorkspace'
 import { AICreditBalance } from './components/AICreditBalance'
 import { creditsEnabled, HOSTED_MODEL, withHostedCredits } from './services/aiCredits'
 import { GitTimeline } from './components/GitTimeline'
@@ -1965,7 +1967,7 @@ the new code
         let byok = null
         if (execution === 'byok') {
           const provider = workspaceTaskOptions.byokProvider ?? 'openrouter'
-          if (!Object.hasOwn(cloudKeyProviders, provider) || (provider !== 'openrouter' && !cloudBYOKDirectEnabled)) {
+          if (!Object.hasOwn(availableCloudKeyProviders, provider)) {
             throw new Error('This background AI provider is unavailable.')
           }
           const keyInput = workspaceBYOKKeyInput.current
@@ -1983,7 +1985,7 @@ the new code
         } })
         updateMessage({
           content: 'Workspace task queued. Open Cloud tasks to follow progress or review the result.',
-          modelId: byok ? cloudKeyProviders[byok.provider].name : HOSTED_MODEL,
+          modelId: byok ? availableCloudKeyProviders[byok.provider].model : HOSTED_MODEL,
         })
         setCloudTaskSelection(id)
         setCloudTasksOpen(true)

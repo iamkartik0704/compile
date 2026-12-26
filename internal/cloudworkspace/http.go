@@ -118,8 +118,8 @@ func (s *Service) submit(w http.ResponseWriter, req *http.Request, owner string)
 			funding = byokFunding // Older desktop builds submit OpenRouter keys without a provider.
 		}
 		var supported bool
-		provider, supported = keyProviders[funding]
-		if !supported || (funding != byokFunding && !s.byok.directEnabled) {
+		provider, supported = s.byok.provider(funding)
+		if !supported {
 			problem(w, http.StatusBadRequest, "This background AI provider is unavailable.")
 			return
 		}

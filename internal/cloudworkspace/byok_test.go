@@ -27,6 +27,15 @@ func TestBYOKTaskUsesPassAndSurvivesDesktopDisconnect(t *testing.T) {
 		{"", "sk-or-v1-" + strings.Repeat("f", 64), "openrouter",
 			"https://openrouter.ai/api/v1/key", "https://openrouter.ai/api/v1/chat/completions",
 			"qwen/qwen3-coder-next", "max_tokens"},
+		{"openrouter-deepseek", "sk-or-v1-" + strings.Repeat("f", 64), "openrouter-deepseek",
+			"https://openrouter.ai/api/v1/key", "https://openrouter.ai/api/v1/chat/completions",
+			"deepseek/deepseek-v4.1-flash-1214", "max_tokens"},
+		{"openrouter-gemini", "sk-or-v1-" + strings.Repeat("f", 64), "openrouter-gemini",
+			"https://openrouter.ai/api/v1/key", "https://openrouter.ai/api/v1/chat/completions",
+			"google/gemini-3.5-flash", "max_tokens"},
+		{"openrouter-openai", "sk-or-v1-" + strings.Repeat("f", 64), "openrouter-openai",
+			"https://openrouter.ai/api/v1/key", "https://openrouter.ai/api/v1/chat/completions",
+			"openai/gpt-oss-120b", "max_tokens"},
 		{"anthropic", "sk-ant-api03-" + strings.Repeat("a", 64), "anthropic",
 			"https://api.anthropic.com/v1/models/claude-haiku-5-5", "https://api.anthropic.com/v1/messages",
 			"claude-haiku-5-5", "max_tokens"},
@@ -107,7 +116,8 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 	// Enable before starting the worker or admitting tasks. Make a fresh server
 	// so the feature configuration does not change while requests are served.
 	server.Close()
-	if funding != byokFunding {
+	direct := funding == "anthropic" || funding == "groq"
+	if direct {
 		service.EnableBYOK(false)
 		openRouterOnly := httptest.NewServer(service.Handler())
 		_, err := Request(ctx, openRouterOnly.URL, owner, "submit", submission.ID, submission)
@@ -116,7 +126,7 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 			t.Fatal("direct providers must be gated independently")
 		}
 	}
-	service.EnableBYOK(true)
+	service.EnableBYOK(direct)
 	var calls atomic.Int32
 	steps := []string{
 		`{"tool":"read","path":"sum.cjs"}`,
@@ -140,12 +150,12 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 				t.Error("key verification must use a metadata endpoint")
 			}
 			switch funding {
-			case "openrouter":
-				sendJSON(response, 200, map[string]any{"data": map[string]float64{"limit": 1, "limit_remaining": 0.5}})
 			case "anthropic":
 				sendJSON(response, 200, map[string]string{"id": model})
 			case "groq":
 				sendJSON(response, 200, map[string]any{"data": []map[string]string{{"id": model}}})
+			default:
+				sendJSON(response, 200, map[string]any{"data": map[string]float64{"limit": 1, "limit_remaining": 0.5}})
 			}
 		case completionURL:
 			raw, err := io.ReadAll(req.Body)
@@ -154,7 +164,7 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 				json.Unmarshal(raw, &fields) != nil || fields["model"] != model || fields[capField] != float64(2048) {
 				t.Error("unexpected inference request limits or credential in prompt")
 			}
-			if funding == byokFunding && !bytes.Contains(raw, []byte(`"data_collection":"deny"`)) {
+			if !direct && !bytes.Contains(raw, []byte(`"data_collection":"deny"`)) {
 				t.Error("missing OpenRouter data collection preference")
 			}
 			at := int(calls.Add(1)) - 1

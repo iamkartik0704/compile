@@ -120,7 +120,7 @@ export default function CloudWorkspaceTasks({ projectRoot, initialId, onReview, 
             )}
           </div>
           {Object.hasOwn(cloudKeyProviders, job.funding) && (
-            <small>{cloudKeyProviders[job.funding].name} · Compile cloud day pass</small>
+            <small>{cloudKeyProviders[job.funding].model} via {cloudKeyProviders[job.funding].name} · Compile cloud day pass</small>
           )}
           {job.error && <small role="status">{job.error}</small>}
           {job.result && <WorkspaceTaskReview

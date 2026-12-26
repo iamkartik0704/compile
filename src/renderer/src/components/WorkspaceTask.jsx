@@ -1,7 +1,6 @@
 import { useId, useMemo, useState } from 'react'
 import { structuredPatch } from 'diff'
 import CloudBYOKOptions from './CloudBYOKOptions'
-import { cloudBYOKDirectEnabled } from '../services/cloudWorkspace'
 import './workspaceTask.css'
 
 const RUNNERS = {
@@ -62,9 +61,7 @@ export function WorkspaceTaskOptions({
               })}>
                 <option value="local">On this device</option>
                 <option value="hosted">Run in background · Compile AI</option>
-                {cloudBYOKAvailable && <option value="byok">
-                  Run in background · {cloudBYOKDirectEnabled ? 'Personal API key' : 'OpenRouter key'}
-                </option>}
+                {cloudBYOKAvailable && <option value="byok">Run in background · Personal API key</option>}
               </select>
             </label>
           )}

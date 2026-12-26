@@ -35,12 +35,10 @@ type keyProvider struct {
 }
 
 var keyProviders = map[string]keyProvider{
-	byokFunding: {
-		name: "OpenRouter", model: openRouterWorkspaceModel,
-		checkURL:      "https://openrouter.ai/api/v1/key",
-		completionURL: "https://openrouter.ai/api/v1/chat/completions",
-		keyPattern:    regexp.MustCompile(`^sk-or-[A-Za-z0-9_-]{20,180}$`),
-	},
+	byokFunding:           openRouterProvider(openRouterWorkspaceModel),
+	"openrouter-deepseek": openRouterProvider("deepseek/deepseek-v4.1-flash-1214"),
+	"openrouter-gemini":   openRouterProvider("google/gemini-3.5-flash"),
+	"openrouter-openai":   openRouterProvider("openai/gpt-oss-120b"),
 	"anthropic": {
 		name: "Anthropic", model: "claude-haiku-5-5",
 		checkURL:      "https://api.anthropic.com/v1/models/claude-haiku-5-5",
@@ -53,6 +51,22 @@ var keyProviders = map[string]keyProvider{
 		completionURL: "https://api.groq.com/openai/v1/chat/completions",
 		keyPattern:    regexp.MustCompile(`^gsk_[A-Za-z0-9_-]{20,180}$`),
 	},
+}
+
+var openRouterKeyPattern = regexp.MustCompile(`^sk-or-[A-Za-z0-9_-]{20,180}$`)
+
+func openRouterProvider(model string) keyProvider {
+	return keyProvider{
+		name: "OpenRouter", model: model,
+		checkURL:      "https://openrouter.ai/api/v1/key",
+		completionURL: "https://openrouter.ai/api/v1/chat/completions",
+		keyPattern:    openRouterKeyPattern,
+	}
+}
+
+func (b *byokService) provider(funding string) (keyProvider, bool) {
+	provider, supported := keyProviders[funding]
+	return provider, b != nil && supported && (provider.name == "OpenRouter" || b.directEnabled)
 }
 
 func (p keyProvider) authorize(req *http.Request, key string) {
@@ -116,8 +130,8 @@ func (state cloudPassState) active(now time.Time) bool {
 }
 
 func (s *Service) startBYOK(ctx context.Context, r record) (workspaceagent.Completer, error) {
-	provider, supported := keyProviders[r.Funding]
-	if !supported || s.byok == nil || (r.Funding != byokFunding && !s.byok.directEnabled) {
+	provider, supported := s.byok.provider(r.Funding)
+	if !supported {
 		return nil, errBYOKPass
 	}
 	s.mu.Lock()
@@ -214,6 +228,9 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 	case "OpenRouter":
 		fields["max_tokens"] = byokMaxOutputTokens
 		fields["provider"] = map[string]any{"data_collection": "deny", "require_parameters": true}
+		if provider.model != openRouterWorkspaceModel {
+			fields["reasoning"] = map[string]string{"effort": "low"}
+		}
 	}
 	payload, err := json.Marshal(fields)
 	if err != nil {
