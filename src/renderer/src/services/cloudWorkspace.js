@@ -4,6 +4,21 @@ import { supabase } from '../lib/supabase'
 const origin = import.meta.env.VITE_COMPILE_CLOUD_WORKSPACE_URL
 export const cloudWorkspaceEnabled = creditsEnabled && Boolean(origin)
 export const cloudBYOKEnabled = cloudWorkspaceEnabled && import.meta.env.VITE_COMPILE_CLOUD_BYOK === 'true'
+export const cloudBYOKDirectEnabled = cloudBYOKEnabled && import.meta.env.VITE_COMPILE_CLOUD_BYOK_DIRECT === 'true'
+const privateProviders = new Set((import.meta.env.VITE_COMPILE_CLOUD_PRIVATE_PROVIDERS ?? '').split(',').map(value => value.trim()))
+export const cloudKeyProviders = {
+  openrouter: { name: 'OpenRouter', model: 'Qwen3 Coder Next' },
+  anthropic: { name: 'Anthropic', model: 'Claude Haiku 5.5', direct: true },
+  groq: { name: 'Groq', model: 'Qwen 3.8 27B', direct: true },
+  gemini: { name: 'Google Gemini', model: 'Gemini 3.8 Flash', private: true },
+  deepseek: { name: 'DeepSeek', model: 'DeepSeek V4.1 Flash', private: true },
+  openai: { name: 'OpenAI', model: 'GPT-5.4 mini', private: true },
+}
+export const availableCloudKeyProviders = Object.fromEntries(
+  Object.entries(cloudKeyProviders).filter(([id, provider]) =>
+    (!provider.direct || cloudBYOKDirectEnabled) && (!provider.private || privateProviders.has(id))
+  )
+)
 
 export async function cloudWorkspace(action, { id = '', workspace = '', request = {}, byok = null, expectedOwner = null } = {}) {
   const { data, error } = await supabase.auth.getSession()

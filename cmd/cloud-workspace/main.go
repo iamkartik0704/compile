@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -58,7 +59,24 @@ func run() error {
 		return err
 	}
 	if os.Getenv("COMPILE_CLOUD_BYOK_ENABLED") == "true" {
-		service.EnableBYOK()
+		service.EnableBYOK(os.Getenv("COMPILE_CLOUD_BYOK_DIRECT_ENABLED") == "true")
+		credentialsDir := os.Getenv("CREDENTIALS_DIRECTORY")
+		if credentialsDir != "" {
+			keys := make(map[string]string)
+			for _, provider := range []string{"gemini", "deepseek", "openai"} {
+				data, err := os.ReadFile(filepath.Join(credentialsDir, provider+"-api-key"))
+				if errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+				if err != nil || len(data) > 1024 {
+					return errors.New("could not read the private provider credential for " + provider)
+				}
+				keys[provider] = strings.TrimSpace(string(data))
+			}
+			if err := service.EnablePrivateBYOK(keys); err != nil {
+				return err
+			}
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

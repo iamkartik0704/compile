@@ -107,21 +107,42 @@ func (s *Service) submit(w http.ResponseWriter, req *http.Request, owner string)
 		return
 	}
 	funding := ""
+	var provider keyProvider
+	var providerKey string
 	if input.BYOK != nil {
 		if s.byok == nil {
 			problem(w, http.StatusForbidden, "Personal-key cloud tasks are unavailable.")
 			return
 		}
-		if !input.BYOK.Consent || !openRouterKey.MatchString(input.BYOK.Key) {
-			problem(w, http.StatusBadRequest, "Provide an OpenRouter API key and consent to use it for this task.")
+		funding = input.BYOK.Provider
+		if funding == "" {
+			funding = byokFunding // Older desktop builds submit OpenRouter keys without a provider.
+		}
+		var supported bool
+		provider, supported = s.byok.provider(funding)
+		if !supported {
+			problem(w, http.StatusBadRequest, "This background AI provider is unavailable.")
 			return
 		}
-		if strings.Contains(input.Request.Task, input.BYOK.Key) ||
-			bytes.Contains(input.Snapshot, []byte(input.BYOK.Key)) {
-			problem(w, http.StatusBadRequest, "Remove the OpenRouter key from the task prompt and workspace files.")
+		providerKey = input.BYOK.Key
+		if provider.keyPattern == nil {
+			if providerKey != "" {
+				problem(w, http.StatusBadRequest, "Configure this provider key on your private worker.")
+				return
+			}
+			providerKey = s.byok.privateKeys[funding]
+		}
+		if !input.BYOK.Consent || (provider.keyPattern != nil && !provider.keyPattern.MatchString(providerKey)) {
+			problem(w, http.StatusBadRequest, "Provide a "+provider.name+" inference key and consent to use it for this task.")
 			return
 		}
-		funding = byokFunding
+		if strings.Contains(input.Request.Task, providerKey) ||
+			strings.Contains(input.Request.ProjectDir, providerKey) ||
+			strings.Contains(input.Label, providerKey) ||
+			bytes.Contains(input.Snapshot, []byte(providerKey)) {
+			problem(w, http.StatusBadRequest, "Remove the provider key from the task and workspace files.")
+			return
+		}
 	}
 	hash := sha256.Sum256(input.Snapshot)
 	replay := func(old record) {
@@ -143,7 +164,7 @@ func (s *Service) submit(w http.ResponseWriter, req *http.Request, owner string)
 		problem(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !s.checkFunding(w, req, input.BYOK) {
+	if !s.checkFunding(w, req, providerKey, provider) {
 		return
 	}
 	s.mu.Lock()
@@ -185,15 +206,15 @@ func (s *Service) submit(w http.ResponseWriter, req *http.Request, owner string)
 	}
 	s.jobs[r.ID] = r
 	if input.BYOK != nil {
-		s.byok.keys[r.ID] = input.BYOK.Key
+		s.byok.keys[r.ID] = providerKey
 	}
 	s.notify()
 	sendJSON(w, http.StatusAccepted, r.Job)
 }
 
-func (s *Service) checkFunding(w http.ResponseWriter, req *http.Request, byok *BYOKRequest) bool {
+func (s *Service) checkFunding(w http.ResponseWriter, req *http.Request, key string, provider keyProvider) bool {
 	token := req.Header.Get("Authorization")
-	if byok == nil {
+	if key == "" {
 		hasCredits, err := s.hasCredits(req.Context(), token)
 		if err != nil {
 			problem(w, http.StatusServiceUnavailable, "Could not verify your Compile AI credit balance.")
@@ -217,7 +238,7 @@ func (s *Service) checkFunding(w http.ResponseWriter, req *http.Request, byok *B
 		problem(w, http.StatusPaymentRequired, errBYOKPass.Error())
 		return false
 	}
-	if err := s.byok.checkKey(req.Context(), byok.Key); err != nil {
+	if err := s.byok.checkKey(req.Context(), provider, key); err != nil {
 		problem(w, http.StatusUnprocessableEntity, err.Error())
 		return false
 	}

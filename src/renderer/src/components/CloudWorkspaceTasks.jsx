@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { WorkspaceTaskReview } from './WorkspaceTask'
-import { cloudWorkspace, localCloudTask, saveLocalCloudTask } from '../services/cloudWorkspace'
+import { cloudKeyProviders, cloudWorkspace, localCloudTask, saveLocalCloudTask } from '../services/cloudWorkspace'
 import { supabase } from '../lib/supabase'
 
 const STATUS = {
@@ -119,7 +119,9 @@ export default function CloudWorkspaceTasks({ projectRoot, initialId, onReview, 
               <button type="button" onClick={cancel} disabled={canceling}>Cancel task</button>
             )}
           </div>
-          {job.funding === 'openrouter' && <small>OpenRouter · Compile cloud day pass</small>}
+          {Object.hasOwn(cloudKeyProviders, job.funding) && (
+            <small>{cloudKeyProviders[job.funding].model} via {cloudKeyProviders[job.funding].name} · Compile cloud day pass</small>
+          )}
           {job.error && <small role="status">{job.error}</small>}
           {job.result && <WorkspaceTaskReview
             task={{ ...job.result, edits: job.result.edits?.map(edit => ({ ...edit, status: reviewed[edit.path] })) }}

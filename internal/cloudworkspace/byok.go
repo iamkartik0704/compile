@@ -14,26 +14,114 @@ import (
 )
 
 const byokFunding = "openrouter"
-const openRouterAPI = "https://openrouter.ai/api/v1"
 const openRouterWorkspaceModel = "qwen/qwen3-coder-next"
+const byokMaxOutputTokens = 2048
 
-var openRouterKey = regexp.MustCompile(`^sk-or-[A-Za-z0-9_-]{20,180}$`)
 var errBYOKPass = errors.New("A cloud day pass with a task remaining is required.")
 
 // BYOKRequest is used only on submission. Credentials are never part of a Job.
 type BYOKRequest struct {
-	Key     string `json:"key"`
-	Consent bool   `json:"consent"`
+	Provider string `json:"provider,omitempty"`
+	Key      string `json:"key"`
+	Consent  bool   `json:"consent"`
+}
+
+type keyProvider struct {
+	name          string
+	model         string
+	checkURL      string
+	completionURL string
+	keyPattern    *regexp.Regexp
+}
+
+var keyProviders = map[string]keyProvider{
+	byokFunding: {
+		name: "OpenRouter", model: openRouterWorkspaceModel,
+		checkURL:      "https://openrouter.ai/api/v1/key",
+		completionURL: "https://openrouter.ai/api/v1/chat/completions",
+		keyPattern:    regexp.MustCompile(`^sk-or-[A-Za-z0-9_-]{20,180}$`),
+	},
+	"anthropic": {
+		name: "Anthropic", model: "claude-haiku-5-5",
+		checkURL:      "https://api.anthropic.com/v1/models/claude-haiku-5-5",
+		completionURL: "https://api.anthropic.com/v1/messages",
+		keyPattern:    regexp.MustCompile(`^sk-ant-api[0-9]{2}-[A-Za-z0-9_-]{20,180}$`),
+	},
+	"groq": {
+		name: "Groq", model: "qwen/qwen3.8-27b",
+		checkURL:      "https://api.groq.com/openai/v1/models",
+		completionURL: "https://api.groq.com/openai/v1/chat/completions",
+		keyPattern:    regexp.MustCompile(`^gsk_[A-Za-z0-9_-]{20,180}$`),
+	},
+	"gemini": {
+		name: "Google Gemini", model: "gemini-3.8-flash",
+		checkURL:      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash",
+		completionURL: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+	},
+	"deepseek": {
+		name: "DeepSeek", model: "deepseek-flash",
+		checkURL:      "https://api.deepseek.com/models",
+		completionURL: "https://api.deepseek.com/chat/completions",
+	},
+	"openai": {
+		name: "OpenAI", model: "gpt-5.4-mini",
+		checkURL:      "https://api.openai.com/v1/models/gpt-5.4-mini",
+		completionURL: "https://api.openai.com/v1/chat/completions",
+	},
+}
+
+func (b *byokService) provider(funding string) (keyProvider, bool) {
+	provider, supported := keyProviders[funding]
+	if supported && provider.keyPattern == nil {
+		return provider, b != nil && b.privateKeys[funding] != ""
+	}
+	return provider, b != nil && supported && (provider.name == "OpenRouter" || b.directEnabled)
+}
+
+func (p keyProvider) authorize(req *http.Request, key string) {
+	switch p.name {
+	case "Anthropic":
+		req.Header.Set("x-api-key", key)
+		req.Header.Set("anthropic-version", "2023-06-01")
+	case "Google Gemini":
+		req.Header.Set("x-goog-api-key", key)
+	default:
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
 }
 
 type byokService struct {
-	client *http.Client
-	keys   map[string]string // Protected by Service.mu. Never serialized.
+	client        *http.Client
+	keys          map[string]string // Protected by Service.mu. Never serialized.
+	privateKeys   map[string]string // Set at startup for the single private pilot account.
+	directEnabled bool
 }
 
 // EnableBYOK must run before serving requests or starting the worker.
-func (s *Service) EnableBYOK() {
-	s.byok = &byokService{client: networkClient, keys: make(map[string]string)}
+func (s *Service) EnableBYOK(directProviders bool) {
+	s.byok = &byokService{client: networkClient, keys: make(map[string]string), directEnabled: directProviders}
+}
+
+var privateProviderKey = regexp.MustCompile(`^[A-Za-z0-9_-]{20,512}$`)
+
+// EnablePrivateBYOK uses project credentials installed by the operator on their own worker.
+func (s *Service) EnablePrivateBYOK(keys map[string]string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	if s.byok == nil || len(s.allowed) != 1 {
+		return errors.New("private provider keys require a personal-key worker with exactly one allowed Compile account")
+	}
+	privateKeys := make(map[string]string, len(keys))
+	for id, key := range keys {
+		provider, ok := keyProviders[id]
+		if !ok || provider.keyPattern != nil || !privateProviderKey.MatchString(key) || strings.HasPrefix(key, "sk-admin-") {
+			return errors.New("invalid private inference provider or credential")
+		}
+		privateKeys[id] = key
+	}
+	s.byok.privateKeys = privateKeys
+	return nil
 }
 
 type cloudPassState struct {
@@ -77,7 +165,8 @@ func (state cloudPassState) active(now time.Time) bool {
 }
 
 func (s *Service) startBYOK(ctx context.Context, r record) (workspaceagent.Completer, error) {
-	if s.byok == nil {
+	provider, supported := s.byok.provider(r.Funding)
+	if !supported {
 		return nil, errBYOKPass
 	}
 	s.mu.Lock()
@@ -95,25 +184,47 @@ func (s *Service) startBYOK(ctx context.Context, r record) (workspaceagent.Compl
 		return nil, errBYOKPass
 	}
 	return func(ctx context.Context, prompt string) (string, error) {
-		return s.byok.complete(ctx, key, prompt)
+		return s.byok.complete(ctx, provider, key, prompt)
 	}, nil
 }
 
-func (b *byokService) checkKey(ctx context.Context, key string) error {
+func (b *byokService) checkKey(ctx context.Context, provider keyProvider, key string) error {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, openRouterAPI+"/key", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, provider.checkURL, nil)
 	if err != nil {
-		return errors.New("Could not prepare OpenRouter key verification.")
+		return errors.New("Could not prepare provider key verification.")
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
+	provider.authorize(req, key)
 	res, err := b.client.Do(req)
 	if err != nil {
-		return errors.New("Could not reach OpenRouter to verify the API key.")
+		return errors.New("Could not reach " + provider.name + " to verify the API key.")
 	}
-	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden ||
+		res.StatusCode == http.StatusNotFound {
 		res.Body.Close()
-		return errors.New("OpenRouter rejected this API key.")
+		return errors.New(provider.name + " rejected the API key or model access.")
+	}
+	if provider.name != "OpenRouter" {
+		var model struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+			Data []struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		if err := decodeResponse(res, &model, 128<<10); err != nil {
+			return errors.New("Could not verify the API key on " + provider.name + ".")
+		}
+		if model.ID == provider.model || (provider.name == "Google Gemini" && model.Name == "models/"+provider.model) {
+			return nil
+		}
+		for _, entry := range model.Data {
+			if entry.ID == provider.model {
+				return nil
+			}
+		}
+		return errors.New("Could not verify model access on " + provider.name + ".")
 	}
 	var reply struct {
 		Data struct {
@@ -134,50 +245,114 @@ func (b *byokService) checkKey(ctx context.Context, key string) error {
 	return nil
 }
 
-func (b *byokService) complete(ctx context.Context, key, prompt string) (string, error) {
+func (b *byokService) complete(ctx context.Context, provider keyProvider, key, prompt string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 75*time.Second)
 	defer cancel()
-	payload, err := json.Marshal(map[string]any{
-		"model":      openRouterWorkspaceModel,
-		"messages":   []map[string]string{{"role": "user", "content": prompt}},
-		"max_tokens": 2048,
-		"provider":   map[string]any{"data_collection": "deny", "require_parameters": true},
-	})
-	if err != nil {
-		return "", errors.New("Could not prepare the OpenRouter request.")
+	fields := map[string]any{
+		"model":    provider.model,
+		"messages": []map[string]string{{"role": "user", "content": prompt}},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, openRouterAPI+"/chat/completions", bytes.NewReader(payload))
-	if err != nil {
-		return "", errors.New("Could not prepare the OpenRouter request.")
+	switch provider.name {
+	case "Groq":
+		fields["max_completion_tokens"] = byokMaxOutputTokens
+		fields["reasoning_effort"] = "none"
+		fields["response_format"] = map[string]string{"type": "json_object"}
+	case "Anthropic":
+		fields["max_tokens"] = byokMaxOutputTokens
+		fields["thinking"] = map[string]string{"type": "disabled"}
+	case "DeepSeek":
+		fields["max_tokens"] = byokMaxOutputTokens
+		fields["thinking"] = map[string]string{"type": "disabled"}
+		fields["response_format"] = map[string]string{"type": "json_object"}
+	case "OpenAI":
+		fields["max_completion_tokens"] = byokMaxOutputTokens
+		fields["reasoning_effort"] = "none"
+		fields["response_format"] = map[string]string{"type": "json_object"}
+	case "Google Gemini":
+		fields = map[string]any{
+			"contents": []any{map[string]any{"role": "user", "parts": []map[string]string{{"text": prompt}}}},
+			"generationConfig": map[string]any{
+				"maxOutputTokens":  byokMaxOutputTokens,
+				"responseMimeType": "application/json",
+				"thinkingConfig":   map[string]string{"thinkingLevel": "LOW"},
+			},
+		}
+	case "OpenRouter":
+		fields["max_tokens"] = byokMaxOutputTokens
+		fields["provider"] = map[string]any{"data_collection": "deny", "require_parameters": true}
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
+	payload, err := json.Marshal(fields)
+	if err != nil {
+		return "", errors.New("Could not prepare the model request.")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, provider.completionURL, bytes.NewReader(payload))
+	if err != nil {
+		return "", errors.New("Could not prepare the model request.")
+	}
+	provider.authorize(req, key)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := b.client.Do(req)
 	if err != nil {
-		return "", errors.New("The OpenRouter request did not complete.")
+		return "", errors.New("The " + provider.name + " request did not complete.")
 	}
 	switch res.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		res.Body.Close()
-		return "", errors.New("OpenRouter rejected the API key or model access.")
+		return "", errors.New(provider.name + " rejected the API key or model access.")
 	case http.StatusPaymentRequired:
 		res.Body.Close()
-		return "", errors.New("Check the OpenRouter account balance and key spending limit.")
+		return "", errors.New("Check your " + provider.name + " account balance and spending limits.")
 	case http.StatusTooManyRequests:
 		res.Body.Close()
-		return "", errors.New("OpenRouter reached its rate limit. Try a new task later.")
+		return "", errors.New(provider.name + " reached its rate limit. Try a new task later.")
+	case http.StatusBadRequest:
+		res.Body.Close()
+		return "", errors.New(provider.name + " rejected the workspace action request.")
 	}
 	var reply struct {
 		Choices []struct {
-			Message struct{ Content string } `json:"message"`
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
 		} `json:"choices"`
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		Candidates []struct {
+			Content struct {
+				Parts []struct {
+					Text    string `json:"text"`
+					Thought bool   `json:"thought"`
+				} `json:"parts"`
+			} `json:"content"`
+		} `json:"candidates"`
 	}
-	if err := decodeResponse(res, &reply, 128<<10); err != nil || len(reply.Choices) != 1 {
-		return "", errors.New("OpenRouter did not return a workspace response.")
+	if err := decodeResponse(res, &reply, 128<<10); err != nil {
+		return "", errors.New(provider.name + " did not return a workspace response.")
 	}
-	content := reply.Choices[0].Message.Content
+	var content string
+	if provider.name == "Anthropic" {
+		var message strings.Builder
+		for _, block := range reply.Content {
+			if block.Type == "text" {
+				message.WriteString(block.Text)
+			}
+		}
+		content = message.String()
+	} else if provider.name == "Google Gemini" && len(reply.Candidates) == 1 {
+		var message strings.Builder
+		for _, part := range reply.Candidates[0].Content.Parts {
+			if !part.Thought {
+				message.WriteString(part.Text)
+			}
+		}
+		content = message.String()
+	} else if len(reply.Choices) == 1 {
+		content = reply.Choices[0].Message.Content
+	}
 	if strings.TrimSpace(content) == "" || strings.Contains(content, key) {
-		return "", errors.New("OpenRouter returned an unusable workspace response.")
+		return "", errors.New(provider.name + " returned an unusable workspace response.")
 	}
 	return content, nil
 }

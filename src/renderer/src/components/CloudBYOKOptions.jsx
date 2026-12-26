@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestCredits } from '../services/aiCredits'
+import { availableCloudKeyProviders } from '../services/cloudWorkspace'
 
 const passMessages = {
   insufficient_credits: 'Add Compile credits before buying the day pass.',
@@ -9,7 +10,9 @@ const passMessages = {
 }
 const formatCredits = new Intl.NumberFormat()
 
-export default function CloudBYOKOptions({ account, keyInput, consent, onConsent, disabled, onPassChange }) {
+export default function CloudBYOKOptions({
+  account, keyInput, provider, onProvider, consent, onConsent, disabled, onPassChange,
+}) {
   const purchaseId = useRef(null)
   const [pass, setPass] = useState(null)
   const [pending, setPending] = useState(false)
@@ -60,6 +63,7 @@ export default function CloudBYOKOptions({ account, keyInput, consent, onConsent
   }
 
   const active = Boolean(pass?.expiresAt && Date.parse(pass.expiresAt) > Date.now())
+  const { name, model, direct, private: privateWorker } = availableCloudKeyProviders[provider]
   return (
     <div className="workspace-byok-options">
       {active ? (
@@ -76,13 +80,31 @@ export default function CloudBYOKOptions({ account, keyInput, consent, onConsent
       )}
       {message && <small role="status">{message}</small>}
       <label>
-        OpenRouter API key
-        <input type="password" autoComplete="off" spellCheck={false} maxLength={186} ref={keyInput} />
+        Model
+        <select value={provider} onChange={event => onProvider(event.target.value)}>
+          {Object.entries(availableCloudKeyProviders).map(([id, option]) => (
+            <option value={id} key={id}>{option.model} · {option.name}</option>
+          ))}
+        </select>
       </label>
-      <small>Use a key with a spending limit. Compile keeps it in worker memory for this task. OpenRouter bills your account for Qwen3 Coder Next calls.</small>
+      {privateWorker ? (
+        <small>Your private worker uses its configured {name} key. {name} bills the project for {model} calls.</small>
+      ) : (
+        <>
+          <label>
+            {name} API key
+            <input type="password" autoComplete="off" spellCheck={false} maxLength={193} ref={keyInput}
+              onChange={() => { if (consent) onConsent(false) }} />
+          </label>
+          <small>
+            {direct ? 'Use a dedicated key and set a provider spending limit if available.' : 'Use an OpenRouter inference key with a spending limit.'}
+            {' '}Compile keeps the key in worker memory for this task. {name} bills your account for {model} calls.
+          </small>
+        </>
+      )}
       <label className="workspace-background-option">
         <input type="checkbox" checked={Boolean(consent)} onChange={event => onConsent(event.target.checked)} />
-        Allow Compile to use this key in the cloud for this task
+        {privateWorker ? 'Send task excerpts and test output to ' + name : 'Allow Compile to use this key in the cloud for this task'}
       </label>
     </div>
   )

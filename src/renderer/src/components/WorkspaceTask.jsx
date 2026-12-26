@@ -61,7 +61,7 @@ export function WorkspaceTaskOptions({
               })}>
                 <option value="local">On this device</option>
                 <option value="hosted">Run in background · Compile AI</option>
-                {cloudBYOKAvailable && <option value="byok">Run in background · OpenRouter key</option>}
+                {cloudBYOKAvailable && <option value="byok">Run in background · Personal API key</option>}
               </select>
             </label>
           )}
@@ -71,6 +71,10 @@ export function WorkspaceTaskOptions({
           {execution === 'byok' && (cloudAccount ? (
             <CloudBYOKOptions key={cloudAccount} account={cloudAccount}
               keyInput={byokKeyInput} disabled={disabled} onPassChange={onPassChange}
+              provider={value.byokProvider ?? 'openrouter'} onProvider={byokProvider => {
+                if (byokKeyInput.current) byokKeyInput.current.value = ''
+                onChange({ ...value, byokProvider, byokConsent: false })
+              }}
               consent={value.byokConsent} onConsent={byokConsent => onChange({ ...value, byokConsent })} />
           ) : <small>Sign in to use a cloud day pass.</small>)}
         </fieldset>
