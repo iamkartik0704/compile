@@ -168,8 +168,8 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 				t.Error("missing OpenRouter data collection preference")
 			}
 			useFunction := funding == "groq" || funding == "openrouter-openai"
-			if useFunction && (!bytes.Contains(raw, []byte(`"tool_choice":{"function":{"name":"workspace_action"}`)) ||
-				!bytes.Contains(raw, []byte(`"tools":[{"function":{"description":`))) {
+			if useFunction && (fields["tool_choice"] != "required" ||
+				!bytes.Contains(raw, []byte(`"name":"read"`)) || !bytes.Contains(raw, []byte(`"name":"test"`))) {
 				t.Error("missing structured workspace action request")
 			}
 			at := int(calls.Add(1)) - 1
@@ -183,10 +183,20 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 					{"type": "text", "text": steps[at]},
 				}})
 			} else if useFunction {
+				var call map[string]any
+				if err := json.Unmarshal([]byte(steps[at]), &call); err != nil {
+					return nil, err
+				}
+				name := call["tool"].(string)
+				delete(call, "tool")
+				args, err := json.Marshal(call)
+				if err != nil {
+					return nil, err
+				}
 				sendJSON(response, 200, map[string]any{"choices": []any{
 					map[string]any{"message": map[string]any{"tool_calls": []any{
 						map[string]any{"type": "function", "function": map[string]string{
-							"name": "workspace_action", "arguments": steps[at],
+							"name": name, "arguments": string(args),
 						}},
 					}}},
 				}})

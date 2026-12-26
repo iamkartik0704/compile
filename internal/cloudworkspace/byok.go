@@ -16,30 +16,56 @@ import (
 const byokFunding = "openrouter"
 const openRouterWorkspaceModel = "qwen/qwen3-coder-next"
 const byokMaxOutputTokens = 2048
-const workspaceActionFunction = "workspace_action"
 
-var workspaceActionTool = map[string]any{
-	"type": "function",
-	"function": map[string]any{
-		"name":        workspaceActionFunction,
-		"description": "Send one requested action to the Compile workspace agent.",
-		"parameters": map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"tool":        map[string]any{"type": "string", "enum": []string{"search", "read", "edit", "test", "finish"}},
-				"query":       map[string]string{"type": "string"},
-				"path":        map[string]string{"type": "string"},
-				"start":       map[string]string{"type": "integer"},
-				"lines":       map[string]string{"type": "integer"},
-				"search":      map[string]string{"type": "string"},
-				"replacement": map[string]string{"type": "string"},
-				"create":      map[string]string{"type": "boolean"},
-				"summary":     map[string]string{"type": "string"},
+var workspaceFunctions = []struct {
+	name        string
+	description string
+	arguments   map[string]string
+}{
+	{"search", "Find literal text or a filename.", map[string]string{"query": "string", "path": "string"}},
+	{"read", "Read a relative file before editing it.", map[string]string{"path": "string", "start": "integer", "lines": "integer"}},
+	{"edit", "Stage a unique replacement or propose a new file.", map[string]string{"path": "string", "search": "string", "replacement": "string", "create": "boolean"}},
+	{"test", "Run the configured tests on the current snapshot.", nil},
+	{"finish", "Summarize proposed changes and tests.", map[string]string{"summary": "string"}},
+}
+
+func workspaceFunctionTools() []any {
+	tools := make([]any, 0, len(workspaceFunctions))
+	for _, action := range workspaceFunctions {
+		properties := make(map[string]any, len(action.arguments))
+		for name, kind := range action.arguments {
+			properties[name] = map[string]string{"type": kind}
+		}
+		tools = append(tools, map[string]any{
+			"type": "function",
+			"function": map[string]any{
+				"name": action.name, "description": action.description,
+				"parameters": map[string]any{"type": "object", "properties": properties, "additionalProperties": false},
 			},
-			"required":             []string{"tool"},
-			"additionalProperties": false,
-		},
-	},
+		})
+	}
+	return tools
+}
+
+func workspaceFunctionAction(name, raw string) string {
+	for _, action := range workspaceFunctions {
+		if action.name != name {
+			continue
+		}
+		var args map[string]json.RawMessage
+		if json.Unmarshal([]byte(raw), &args) != nil || args == nil {
+			return ""
+		}
+		for field := range args {
+			if _, allowed := action.arguments[field]; !allowed {
+				return ""
+			}
+		}
+		args["tool"], _ = json.Marshal(name)
+		result, _ := json.Marshal(args)
+		return string(result)
+	}
+	return ""
 }
 
 var errBYOKPass = errors.New("A cloud day pass with a task remaining is required.")
@@ -247,11 +273,11 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 	if useFunction {
 		// The provider formats the action. The workspace agent validates and executes it.
 		fields["messages"] = []map[string]string{
-			{"role": "system", "content": "When the workspace instructions ask for a JSON action, pass that JSON as the arguments of workspace_action. Call workspace_action exactly once. It is the only function you can call."},
+			{"role": "system", "content": "Choose one of the provided workspace functions. Compile executes the functions. Call exactly one function with the arguments for the next step."},
 			{"role": "user", "content": prompt},
 		}
-		fields["tools"] = []any{workspaceActionTool}
-		fields["tool_choice"] = map[string]any{"type": "function", "function": map[string]string{"name": workspaceActionFunction}}
+		fields["tools"] = workspaceFunctionTools()
+		fields["tool_choice"] = "required"
 	}
 	switch provider.name {
 	case "Groq":
@@ -292,6 +318,9 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 	case http.StatusTooManyRequests:
 		res.Body.Close()
 		return "", errors.New(provider.name + " reached its rate limit. Try a new task later.")
+	case http.StatusBadRequest:
+		res.Body.Close()
+		return "", errors.New(provider.name + " rejected the workspace action request.")
 	}
 	var reply struct {
 		Choices []struct {
@@ -327,8 +356,8 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 		message := reply.Choices[0].Message
 		if useFunction {
 			calls := message.ToolCalls
-			if len(calls) == 1 && calls[0].Type == "function" && calls[0].Function.Name == workspaceActionFunction {
-				content = calls[0].Function.Arguments
+			if len(calls) == 1 && calls[0].Type == "function" {
+				content = workspaceFunctionAction(calls[0].Function.Name, calls[0].Function.Arguments)
 			}
 		} else {
 			content = message.Content
