@@ -167,6 +167,11 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 			if !direct && !bytes.Contains(raw, []byte(`"data_collection":"deny"`)) {
 				t.Error("missing OpenRouter data collection preference")
 			}
+			useFunction := funding == "groq" || funding == "openrouter-openai"
+			if useFunction && (!bytes.Contains(raw, []byte(`"tool_choice":{"function":{"name":"workspace_action"}`)) ||
+				!bytes.Contains(raw, []byte(`"tools":[{"function":{"description":`))) {
+				t.Error("missing structured workspace action request")
+			}
 			at := int(calls.Add(1)) - 1
 			if at >= len(steps) {
 				t.Error("the model request was replayed")
@@ -176,6 +181,14 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 				sendJSON(response, 200, map[string]any{"content": []map[string]string{
 					{"type": "thinking", "thinking": "ignore this block"},
 					{"type": "text", "text": steps[at]},
+				}})
+			} else if useFunction {
+				sendJSON(response, 200, map[string]any{"choices": []any{
+					map[string]any{"message": map[string]any{"tool_calls": []any{
+						map[string]any{"type": "function", "function": map[string]string{
+							"name": "workspace_action", "arguments": steps[at],
+						}},
+					}}},
 				}})
 			} else {
 				sendJSON(response, 200, map[string]any{"choices": []any{

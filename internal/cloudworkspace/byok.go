@@ -16,6 +16,31 @@ import (
 const byokFunding = "openrouter"
 const openRouterWorkspaceModel = "qwen/qwen3-coder-next"
 const byokMaxOutputTokens = 2048
+const workspaceActionFunction = "workspace_action"
+
+var workspaceActionTool = map[string]any{
+	"type": "function",
+	"function": map[string]any{
+		"name":        workspaceActionFunction,
+		"description": "Send one requested action to the Compile workspace agent.",
+		"parameters": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"tool":        map[string]any{"type": "string", "enum": []string{"search", "read", "edit", "test", "finish"}},
+				"query":       map[string]string{"type": "string"},
+				"path":        map[string]string{"type": "string"},
+				"start":       map[string]string{"type": "integer"},
+				"lines":       map[string]string{"type": "integer"},
+				"search":      map[string]string{"type": "string"},
+				"replacement": map[string]string{"type": "string"},
+				"create":      map[string]string{"type": "boolean"},
+				"summary":     map[string]string{"type": "string"},
+			},
+			"required":             []string{"tool"},
+			"additionalProperties": false,
+		},
+	},
+}
 
 var errBYOKPass = errors.New("A cloud day pass with a task remaining is required.")
 
@@ -218,10 +243,21 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 		"model":    provider.model,
 		"messages": []map[string]string{{"role": "user", "content": prompt}},
 	}
+	useFunction := provider.name == "Groq" || provider.model == "openai/gpt-oss-120b"
+	if useFunction {
+		// The provider formats the action. The workspace agent validates and executes it.
+		fields["messages"] = []map[string]string{
+			{"role": "system", "content": "When the workspace instructions ask for a JSON action, pass that JSON as the arguments of workspace_action. Call workspace_action exactly once. It is the only function you can call."},
+			{"role": "user", "content": prompt},
+		}
+		fields["tools"] = []any{workspaceActionTool}
+		fields["tool_choice"] = map[string]any{"type": "function", "function": map[string]string{"name": workspaceActionFunction}}
+	}
 	switch provider.name {
 	case "Groq":
 		fields["max_completion_tokens"] = byokMaxOutputTokens
 		fields["reasoning_effort"] = "low"
+		fields["parallel_tool_calls"] = false
 	case "Anthropic":
 		fields["max_tokens"] = byokMaxOutputTokens
 		fields["thinking"] = map[string]string{"type": "disabled"}
@@ -259,7 +295,16 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 	}
 	var reply struct {
 		Choices []struct {
-			Message struct{ Content string } `json:"message"`
+			Message struct {
+				Content   string `json:"content"`
+				ToolCalls []struct {
+					Type     string `json:"type"`
+					Function struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					} `json:"function"`
+				} `json:"tool_calls"`
+			} `json:"message"`
 		} `json:"choices"`
 		Content []struct {
 			Type string `json:"type"`
@@ -279,7 +324,15 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 		}
 		content = message.String()
 	} else if len(reply.Choices) == 1 {
-		content = reply.Choices[0].Message.Content
+		message := reply.Choices[0].Message
+		if useFunction {
+			calls := message.ToolCalls
+			if len(calls) == 1 && calls[0].Type == "function" && calls[0].Function.Name == workspaceActionFunction {
+				content = calls[0].Function.Arguments
+			}
+		} else {
+			content = message.Content
+		}
 	}
 	if strings.TrimSpace(content) == "" || strings.Contains(content, key) {
 		return "", errors.New(provider.name + " returned an unusable workspace response.")
