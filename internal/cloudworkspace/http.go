@@ -1,6 +1,7 @@
 package cloudworkspace
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"io"
@@ -105,9 +106,27 @@ func (s *Service) submit(w http.ResponseWriter, req *http.Request, owner string)
 		problem(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	funding := ""
+	if input.BYOK != nil {
+		if s.byok == nil {
+			problem(w, http.StatusForbidden, "Personal-key cloud tasks are unavailable.")
+			return
+		}
+		if !input.BYOK.Consent || !openRouterKey.MatchString(input.BYOK.Key) {
+			problem(w, http.StatusBadRequest, "Provide an OpenRouter API key and consent to use it for this task.")
+			return
+		}
+		if strings.Contains(input.Request.Task, input.BYOK.Key) ||
+			bytes.Contains(input.Snapshot, []byte(input.BYOK.Key)) {
+			problem(w, http.StatusBadRequest, "Remove the OpenRouter key from the task prompt and workspace files.")
+			return
+		}
+		funding = byokFunding
+	}
 	hash := sha256.Sum256(input.Snapshot)
 	replay := func(old record) {
-		if old.Owner == owner && old.SnapshotHash == hash && old.Label == input.Label && old.Request == input.Request {
+		if old.Owner == owner && old.SnapshotHash == hash && old.Label == input.Label &&
+			old.Request == input.Request && old.Funding == funding {
 			sendJSON(w, http.StatusOK, old.Job)
 			return
 		}
@@ -124,13 +143,7 @@ func (s *Service) submit(w http.ResponseWriter, req *http.Request, owner string)
 		problem(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	hasCredits, err := s.hasCredits(req.Context(), req.Header.Get("Authorization"))
-	if err != nil {
-		problem(w, http.StatusServiceUnavailable, "Could not verify your Compile AI credit balance.")
-		return
-	}
-	if !hasCredits {
-		problem(w, http.StatusPaymentRequired, "Add Compile AI credits before starting a cloud task.")
+	if !s.checkFunding(w, req, input.BYOK) {
 		return
 	}
 	s.mu.Lock()
@@ -158,7 +171,7 @@ func (s *Service) submit(w http.ResponseWriter, req *http.Request, owner string)
 		return
 	}
 	r := record{
-		Job:   Job{ID: input.ID, Label: input.Label, Task: input.Request.Task, Status: "queued", Created: now.UTC()},
+		Job:   Job{ID: input.ID, Label: input.Label, Task: input.Request.Task, Status: "queued", Created: now.UTC(), Funding: funding},
 		Owner: owner, Request: input.Request, SnapshotHash: hash,
 	}
 	if err := writeAtomic(s.dir, s.snapshotPath(r.ID), input.Snapshot); err != nil {
@@ -171,8 +184,44 @@ func (s *Service) submit(w http.ResponseWriter, req *http.Request, owner string)
 		return
 	}
 	s.jobs[r.ID] = r
+	if input.BYOK != nil {
+		s.byok.keys[r.ID] = input.BYOK.Key
+	}
 	s.notify()
 	sendJSON(w, http.StatusAccepted, r.Job)
+}
+
+func (s *Service) checkFunding(w http.ResponseWriter, req *http.Request, byok *BYOKRequest) bool {
+	token := req.Header.Get("Authorization")
+	if byok == nil {
+		hasCredits, err := s.hasCredits(req.Context(), token)
+		if err != nil {
+			problem(w, http.StatusServiceUnavailable, "Could not verify your Compile AI credit balance.")
+			return false
+		}
+		if !hasCredits {
+			problem(w, http.StatusPaymentRequired, "Add Compile AI credits before starting a cloud task.")
+		}
+		return hasCredits
+	}
+	pass, err := s.cloudPass(req.Context(), token, "", "status", "")
+	if err != nil {
+		problem(w, http.StatusServiceUnavailable, "Could not verify your cloud day pass.")
+		return false
+	}
+	if pass.Status == "payment_review" {
+		problem(w, http.StatusForbidden, "Your cloud day pass is paused while a payment is under review.")
+		return false
+	}
+	if !pass.active(time.Now()) {
+		problem(w, http.StatusPaymentRequired, errBYOKPass.Error())
+		return false
+	}
+	if err := s.byok.checkKey(req.Context(), byok.Key); err != nil {
+		problem(w, http.StatusUnprocessableEntity, err.Error())
+		return false
+	}
+	return true
 }
 
 func (s *Service) stop(w http.ResponseWriter, req *http.Request, owner string) {

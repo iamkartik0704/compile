@@ -27,6 +27,7 @@ function fixture(
     unverifiedEmail?: boolean;
     queueEnabled?: boolean;
     backgroundEnabled?: boolean;
+    cloudBYOKEnabled?: boolean;
     loseSettlementReply?: boolean;
   } = {},
 ) {
@@ -56,6 +57,7 @@ function fixture(
       ? "b".repeat(64)
       : undefined,
     COMPILE_CLOUD_ALLOWED_USERS: options.backgroundEnabled ? user : undefined,
+    COMPILE_CLOUD_BYOK_ENABLED: options.cloudBYOKEnabled ? "true" : undefined,
     ...(options.liveCheckout
       ? {
         COMPILE_RAZORPAY_MODE: "live",
@@ -94,6 +96,10 @@ function fixture(
           : new Response(null, { status: 401 });
       case "/rest/v1/rpc/compile_credit_balance":
         return Response.json(options.balance ?? 5000);
+      case "/rest/v1/rpc/compile_credit_cloud_pass":
+        return Response.json({
+          status: data.p_action === "start" ? "started" : "ok",
+        });
       case "/rest/v1/rpc/compile_credit_shop":
         return Response.json({ packs: [], orders: [] });
       case "/rest/v1/rpc/compile_credit_redeem_starter":
@@ -180,6 +186,45 @@ function fixture(
     );
   return { invoke, background, calls, walletBalance: () => wallet };
 }
+
+Deno.test("cloud pass purchase and task start require separate authenticated callers", async () => {
+  const options = { backgroundEnabled: true, cloudBYOKEnabled: true };
+  const { invoke, background, calls } = fixture(options);
+  const requestId = "20000000-0000-4000-8000-000000000006";
+  const buy = { action: "cloud_pass_buy", price: 20000, requestId };
+  const start = { action: "cloud_pass_start", requestId };
+
+  equal((await background(buy)).status, 403);
+  equal((await invoke(start)).status, 403);
+  equal((await background(start, "c".repeat(64))).status, 401);
+  equal((await invoke({ ...buy, price: null })).status, 400);
+  equal((await invoke({ ...buy, requestId: "invalid" })).status, 400);
+  equal(
+    (await fixture({ ...options, unverifiedEmail: true }).invoke(buy)).status,
+    403,
+  );
+  equal(
+    (await fixture({ ...options, cloudBYOKEnabled: false }).invoke(buy)).status,
+    403,
+  );
+
+  equal((await invoke({ action: "cloud_pass_status" })).status, 200);
+  equal((await invoke(buy)).status, 200);
+  equal((await background(start)).status, 200);
+  equal(
+    calls.filter((call) => call.path.endsWith("/compile_credit_cloud_pass"))
+      .map((call) => call.data),
+    [
+      { p_user: user, p_action: "status", p_id: null, p_price: null },
+      { p_user: user, p_action: "buy", p_id: requestId, p_price: 20000 },
+      { p_user: user, p_action: "start", p_id: requestId, p_price: null },
+    ],
+  );
+  equal(
+    calls.some((call) => call.path.endsWith("/compile_credit_reserve")),
+    false,
+  );
+});
 
 Deno.test("background turns require an allowlisted owner, use the shared queue and settle only once", async () => {
   const { background, calls, walletBalance } = fixture({

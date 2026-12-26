@@ -75,6 +75,8 @@ jobs:
       - run: node --test dev-fixtures/cpp-replay.test.mjs dev-fixtures/workbench-themes.test.mjs
       - name: Test the AI credits Edge Function
         run: npx --yes deno@2.9.10 test supabase/functions/ai-credits
+      - name: Verify cloud day pass accounting in PostgreSQL
+        run: bash supabase/tests/run-cloud-pass-ledger.sh
       - name: Verify offline workspace tests on a networked container
         run: |
           docker run --rm --platform linux/amd64 --mount "type=bind,source=$PWD/internal,target=/check,readonly" \
@@ -93,10 +95,11 @@ jobs:
           SUPABASE_PUBLISHABLE_VALUE: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           VITE_COMPILE_AI_CREDITS: ${{ vars.VITE_COMPILE_AI_CREDITS }}
           VITE_COMPILE_CLOUD_WORKSPACE_URL: ${{ !startsWith(github.ref, 'refs/tags/') && vars.VITE_COMPILE_CLOUD_WORKSPACE_URL || '' }}
+          VITE_COMPILE_CLOUD_BYOK: ${{ !startsWith(github.ref, 'refs/tags/') && vars.VITE_COMPILE_CLOUD_BYOK || 'false' }}
         run: |
-          docker build --target runtime --build-arg SUPABASE_PUBLIC_URL --build-arg SUPABASE_PUBLISHABLE_VALUE --build-arg VITE_COMPILE_AI_CREDITS --build-arg VITE_COMPILE_CLOUD_WORKSPACE_URL -t compile-wails:ci .
+          docker build --target runtime --build-arg SUPABASE_PUBLIC_URL --build-arg SUPABASE_PUBLISHABLE_VALUE --build-arg VITE_COMPILE_AI_CREDITS --build-arg VITE_COMPILE_CLOUD_WORKSPACE_URL --build-arg VITE_COMPILE_CLOUD_BYOK -t compile-wails:ci .
           bash docker/smoke-test.sh compile-wails:ci
-          docker buildx build --target artifacts --build-arg SUPABASE_PUBLIC_URL --build-arg SUPABASE_PUBLISHABLE_VALUE --build-arg VITE_COMPILE_AI_CREDITS --build-arg VITE_COMPILE_CLOUD_WORKSPACE_URL --output type=local,dest=output/linux .
+          docker buildx build --target artifacts --build-arg SUPABASE_PUBLIC_URL --build-arg SUPABASE_PUBLISHABLE_VALUE --build-arg VITE_COMPILE_AI_CREDITS --build-arg VITE_COMPILE_CLOUD_WORKSPACE_URL --build-arg VITE_COMPILE_CLOUD_BYOK --output type=local,dest=output/linux .
           dpkg-deb --info output/linux/*.deb
           tar -tzf output/linux/*.tar.gz
           version=$(node -p 'require("./package.json").version')
@@ -147,6 +150,7 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           VITE_COMPILE_AI_CREDITS: ${{ vars.VITE_COMPILE_AI_CREDITS }}
           VITE_COMPILE_CLOUD_WORKSPACE_URL: ${{ !startsWith(github.ref, 'refs/tags/') && vars.VITE_COMPILE_CLOUD_WORKSPACE_URL || '' }}
+          VITE_COMPILE_CLOUD_BYOK: ${{ !startsWith(github.ref, 'refs/tags/') && vars.VITE_COMPILE_CLOUD_BYOK || 'false' }}
       - run: go mod verify
       - run: go test . ./internal/... ./cmd/...
       - run: go vet . ./internal/... ./cmd/...

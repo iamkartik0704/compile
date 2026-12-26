@@ -86,7 +86,7 @@ func (s *AIService) ApplyWorkspaceEdit(workspace string, edit workspaceagent.Edi
 	return workspaceagent.Apply(root, edit)
 }
 
-func (s *AIService) CloudWorkspaceTask(ctx context.Context, origin, token, action, id, workspace string, request workspaceagent.Request) (cloudworkspace.Reply, error) {
+func (s *AIService) CloudWorkspaceTask(ctx context.Context, origin, token, action, id, workspace string, request workspaceagent.Request, byok *cloudworkspace.BYOKRequest) (cloudworkspace.Reply, error) {
 	var submission *cloudworkspace.Submission
 	if action == "submit" {
 		if err := workspaceagent.ValidateCloudRequest(request); err != nil {
@@ -101,7 +101,7 @@ func (s *AIService) CloudWorkspaceTask(ctx context.Context, origin, token, actio
 			return cloudworkspace.Reply{}, err
 		}
 		submission = &cloudworkspace.Submission{
-			ID: id, Label: filepath.Base(root), Request: request, Snapshot: snapshot,
+			ID: id, Label: filepath.Base(root), Request: request, Snapshot: snapshot, BYOK: byok,
 		}
 	}
 	return cloudworkspace.Request(ctx, origin, token, action, id, submission)

@@ -22,6 +22,7 @@ ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 UMask=0077
+LimitCORE=0
 
 [Install]
 WantedBy=multi-user.target

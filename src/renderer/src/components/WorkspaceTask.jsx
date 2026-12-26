@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from 'react'
 import { structuredPatch } from 'diff'
+import CloudBYOKOptions from './CloudBYOKOptions'
 import './workspaceTask.css'
 
 const RUNNERS = {
@@ -27,8 +28,11 @@ const STATUSES = {
   'not-run': 'Unverified'
 }
 
-export function WorkspaceTaskOptions({ value, onChange, disabled, onClose, cloudAvailable }) {
-  const cloud = cloudAvailable && value.cloud
+export function WorkspaceTaskOptions({
+  value, onChange, disabled, onClose, cloudAvailable, cloudBYOKAvailable, byokKeyInput, cloudAccount, onPassChange,
+}) {
+  const execution = value.execution ?? 'local'
+  const cloud = execution !== 'local'
   return (
     <div className="workspace-task-settings">
       <details className="workspace-task-config">
@@ -50,15 +54,25 @@ export function WorkspaceTaskOptions({ value, onChange, disabled, onClose, cloud
               placeholder="." spellCheck={false} />
           </label>
           {cloudAvailable && (
-            <label className="workspace-background-option">
-              <input type="checkbox" checked={Boolean(cloud)}
-                onChange={event => onChange({ ...value, cloud: event.target.checked })} />
-              Run in background
+            <label className="workspace-execution-option">
+              Execution
+              <select value={execution} onChange={event => onChange({
+                ...value, execution: event.target.value, byokConsent: false,
+              })}>
+                <option value="local">On this device</option>
+                <option value="hosted">Run in background · Compile AI</option>
+                {cloudBYOKAvailable && <option value="byok">Run in background · OpenRouter key</option>}
+              </select>
             </label>
           )}
           <small>{cloud
-            ? 'Uploads up to 4 MiB of saved workspace files for cloud tests. Uses Compile AI credits and keeps the result for 24 hours.'
+            ? 'Uploads up to 4 MiB of saved workspace files for cloud tests. The model provider receives excerpts and test output. Results are kept for up to 24 hours.'
             : 'Tests use local Docker. The selected AI provider receives excerpts from saved files and test output.'}</small>
+          {execution === 'byok' && (cloudAccount ? (
+            <CloudBYOKOptions key={cloudAccount} account={cloudAccount}
+              keyInput={byokKeyInput} disabled={disabled} onPassChange={onPassChange}
+              consent={value.byokConsent} onConsent={byokConsent => onChange({ ...value, byokConsent })} />
+          ) : <small>Sign in to use a cloud day pass.</small>)}
         </fieldset>
       </details>
       <button className="workspace-task-exit" type="button" onClick={onClose} disabled={disabled} aria-label="Exit workspace task">×</button>

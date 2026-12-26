@@ -16,7 +16,7 @@ import { DSAExplainer } from './components/DSAExplainer'
 import { CIReplayAttachment, CIReplayTrace } from './components/CIReplayAttachment'
 import { WorkspaceTaskOptions, WorkspaceTaskReview } from './components/WorkspaceTask'
 import CloudWorkspaceTasks from './components/CloudWorkspaceTasks'
-import { cloudWorkspace, cloudWorkspaceEnabled, saveLocalCloudTask } from './services/cloudWorkspace'
+import { cloudBYOKEnabled, cloudWorkspace, cloudWorkspaceEnabled, saveLocalCloudTask } from './services/cloudWorkspace'
 import { AICreditBalance } from './components/AICreditBalance'
 import { creditsEnabled, HOSTED_MODEL, withHostedCredits } from './services/aiCredits'
 import { GitTimeline } from './components/GitTimeline'
@@ -472,6 +472,9 @@ function App() {
   const [contextMentions, setContextMentions] = useState([])
   const [workspaceTaskMode, setWorkspaceTaskMode] = useState(false)
   const [workspaceTaskOptions, setWorkspaceTaskOptions] = useState({ runner: 'auto', projectDir: '' })
+  const cloudAccount = useAuthStore(state => state.user?.id)
+  const workspaceBYOKKeyInput = useRef(null)
+  const [walletRevision, setWalletRevision] = useState(0)
   const [workspaceTasks, setWorkspaceTasks] = useState({})
   const [workspaceTaskRunning, setWorkspaceTaskRunning] = useState(false)
   const [cloudTasksOpen, setCloudTasksOpen] = useState(false)
@@ -525,6 +528,10 @@ function App() {
     setCIReplay(null)
     setCIAttachError('')
   }, [projectRoot])
+  useEffect(() => {
+    if (workspaceBYOKKeyInput.current) workspaceBYOKKeyInput.current.value = ''
+    setWorkspaceTaskOptions(value => value.byokConsent ? { ...value, byokConsent: false } : value)
+  }, [cloudAccount, projectRoot, workspaceTaskMode])
   const [deletingProvider, setDeletingProvider] = useState(null) // which provider is pending delete confirmation
 
   useEffect(() => {
@@ -1949,18 +1956,36 @@ the new code
     const updateMessage = (values) => updateChatMessages(chatId, previous =>
       previous.map((message, index) => index === previous.length - 1 ? { ...message, ...values } : message)
     )
-    if (cloudWorkspaceEnabled && config.model === HOSTED_MODEL && workspaceTaskOptions.cloud) {
-      saveLocalCloudTask(id, { workspace })
+    const execution = workspaceTaskOptions.execution ?? 'local'
+    if (execution !== 'local') {
       try {
-        await cloudWorkspace('submit', { id, workspace, request: {
+        if (!cloudWorkspaceEnabled || (execution === 'byok' && !cloudBYOKEnabled)) {
+          throw new Error('This background execution option is unavailable.')
+        }
+        let byok = null
+        if (execution === 'byok') {
+          const keyInput = workspaceBYOKKeyInput.current
+          const key = keyInput?.value.trim() ?? ''
+          if (!/^sk-or-[A-Za-z0-9_-]{20,180}$/.test(key) || !workspaceTaskOptions.byokConsent) {
+            throw new Error('Enter an OpenRouter API key and opt in before sending this task.')
+          }
+          byok = { key, consent: true }
+          keyInput.value = ''
+          setWorkspaceTaskOptions(previous => ({ ...previous, byokConsent: false }))
+        }
+        saveLocalCloudTask(id, { workspace })
+        await cloudWorkspace('submit', { id, workspace, byok, expectedOwner: cloudAccount, request: {
           task: question, runner: 'node', projectDir: workspaceTaskOptions.projectDir.trim()
         } })
-        updateMessage({ content: 'Workspace task queued. Open Cloud tasks to follow progress or review the result.' })
+        updateMessage({
+          content: 'Workspace task queued. Open Cloud tasks to follow progress or review the result.',
+          modelId: byok ? 'OpenRouter' : HOSTED_MODEL,
+        })
+        setCloudTaskSelection(id)
+        setCloudTasksOpen(true)
       } catch (err) {
         updateMessage({ content: err.message || String(err) })
       } finally {
-        setCloudTaskSelection(id)
-        setCloudTasksOpen(true)
         setIsStreaming(false)
       }
       return
@@ -4168,14 +4193,18 @@ the new code
                       {/* ── Input Bar (Composer) ── */}
                       <div className="input-bar">
                         <div className="ag-composer">
-                          {selectedModel === HOSTED_MODEL && <AICreditBalance busy={isStreaming} />}
+                          {(selectedModel === HOSTED_MODEL ||
+                            (workspaceTaskMode && workspaceTaskOptions.execution === 'byok')) &&
+                            <AICreditBalance busy={isStreaming} walletRevision={walletRevision} />}
                           {hostedQueueChat && hostedQueueChat === activeChatId && (
                             <p className="ai-credit-queue-status" role="status">Waiting for an AI slot. Credits are reserved when the request starts.</p>
                           )}
                           {workspaceTaskMode && (
                             <WorkspaceTaskOptions value={workspaceTaskOptions} onChange={setWorkspaceTaskOptions}
-                              cloudAvailable={cloudWorkspaceEnabled && selectedModel === HOSTED_MODEL}
-                              disabled={isStreaming} onClose={() => setWorkspaceTaskMode(false)} />
+                              cloudAvailable={cloudWorkspaceEnabled} cloudBYOKAvailable={cloudBYOKEnabled}
+                              byokKeyInput={workspaceBYOKKeyInput} cloudAccount={cloudAccount} disabled={isStreaming}
+                              onPassChange={() => setWalletRevision(previous => previous + 1)}
+                              onClose={() => setWorkspaceTaskMode(false)} />
                           )}
                           {cloudWorkspaceEnabled && cloudTasksOpen && (
                             <CloudWorkspaceTasks key={cloudTaskSelection} initialId={cloudTaskSelection}
