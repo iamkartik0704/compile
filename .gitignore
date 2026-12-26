@@ -38,6 +38,7 @@ resources/llvm-*/
 /supabase/.temp/
 
 # AI/Editor configuration
+/.cache/clangd/
 .claude/
 .vscode/
 .idea/
