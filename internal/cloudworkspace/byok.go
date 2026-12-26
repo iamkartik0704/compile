@@ -102,7 +102,7 @@ func (s *Service) EnableBYOK(directProviders bool) {
 	s.byok = &byokService{client: networkClient, keys: make(map[string]string), directEnabled: directProviders}
 }
 
-var privateProviderKey = regexp.MustCompile(`^[A-Za-z0-9_-]{20,512}$`)
+var privateProviderKey = regexp.MustCompile(`^[A-Za-z0-9_.-]{20,512}$`)
 
 // EnablePrivateBYOK uses project credentials installed by the operator on their own worker.
 func (s *Service) EnablePrivateBYOK(keys map[string]string) error {

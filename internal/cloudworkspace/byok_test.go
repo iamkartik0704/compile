@@ -30,7 +30,7 @@ func TestBYOKTaskUsesPassAndSurvivesDesktopDisconnect(t *testing.T) {
 		{"deepseek", "sk-" + strings.Repeat("d", 48), "deepseek",
 			"https://api.deepseek.com/models", "https://api.deepseek.com/chat/completions",
 			"deepseek-flash", "max_tokens"},
-		{"gemini", "AQ" + strings.Repeat("f", 48), "gemini",
+		{"gemini", "AQ." + strings.Repeat("f", 48), "gemini",
 			"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash",
 			"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
 			"gemini-3.8-flash", "maxOutputTokens"},
