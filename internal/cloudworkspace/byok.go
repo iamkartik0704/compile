@@ -54,9 +54,9 @@ var keyProviders = map[string]keyProvider{
 		keyPattern:    regexp.MustCompile(`^gsk_[A-Za-z0-9_-]{20,180}$`),
 	},
 	"gemini": {
-		name: "Google Gemini", model: "gemini-3.8-flash",
-		checkURL:      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash",
-		completionURL: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+		name: "Google Gemini", model: "gemini-3.5-flash-lite",
+		checkURL:      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite",
+		completionURL: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
 	},
 	"deepseek": {
 		name: "DeepSeek", model: "deepseek-flash",
@@ -102,7 +102,7 @@ func (s *Service) EnableBYOK(directProviders bool) {
 	s.byok = &byokService{client: networkClient, keys: make(map[string]string), directEnabled: directProviders}
 }
 
-var privateProviderKey = regexp.MustCompile(`^[A-Za-z0-9_-]{20,512}$`)
+var privateProviderKey = regexp.MustCompile(`^[A-Za-z0-9_.-]{20,512}$`)
 
 // EnablePrivateBYOK uses project credentials installed by the operator on their own worker.
 func (s *Service) EnablePrivateBYOK(keys map[string]string) error {
@@ -274,7 +274,7 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 			"generationConfig": map[string]any{
 				"maxOutputTokens":  byokMaxOutputTokens,
 				"responseMimeType": "application/json",
-				"thinkingConfig":   map[string]string{"thinkingLevel": "LOW"},
+				"thinkingConfig":   map[string]string{"thinkingLevel": "MINIMAL"},
 			},
 		}
 	case "OpenRouter":
@@ -305,6 +305,9 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 	case http.StatusTooManyRequests:
 		res.Body.Close()
 		return "", errors.New(provider.name + " reached its rate limit. Try a new task later.")
+	case http.StatusServiceUnavailable:
+		res.Body.Close()
+		return "", errors.New(provider.name + " model is temporarily unavailable. Try a new task later.")
 	case http.StatusBadRequest:
 		res.Body.Close()
 		return "", errors.New(provider.name + " rejected the workspace action request.")

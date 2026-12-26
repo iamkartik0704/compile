@@ -10,7 +10,7 @@ export const cloudKeyProviders = {
   openrouter: { name: 'OpenRouter', model: 'Qwen3 Coder Next' },
   anthropic: { name: 'Anthropic', model: 'Claude Haiku 5.5', direct: true },
   groq: { name: 'Groq', model: 'Qwen 3.8 27B', direct: true },
-  gemini: { name: 'Google Gemini', model: 'Gemini 3.8 Flash', private: true },
+  gemini: { name: 'Google Gemini', model: 'Gemini 3.5 Flash-Lite', private: true },
   deepseek: { name: 'DeepSeek', model: 'DeepSeek V4.1 Flash', private: true },
   openai: { name: 'OpenAI', model: 'GPT-5.4 mini', private: true },
 }

@@ -80,4 +80,4 @@ LoadCredential=deepseek-api-key:/etc/compile-workspace-credentials/deepseek
 LoadCredential=openai-api-key:/etc/compile-workspace-credentials/openai
 ```
 
-Restart the worker. Build the dedicated client with `VITE_COMPILE_CLOUD_PRIVATE_PROVIDERS=gemini,deepseek,openai`, listing only the providers configured on your worker. In **Run in background · Personal API key**, choose Gemini 3.8 Flash, DeepSeek V4.1 Flash, or GPT-5.4 mini. The worker reads the credential from its service credentials directory. The desktop sends the model selection and task consent. Keep this configuration private and test each provider with a synthetic workspace before expanding use.
+Restart the worker. Build the dedicated client with `VITE_COMPILE_CLOUD_PRIVATE_PROVIDERS=gemini,deepseek,openai`, listing only the providers configured on your worker. In **Run in background · Personal API key**, choose Gemini 3.5 Flash-Lite, DeepSeek V4.1 Flash, or GPT-5.4 mini. The worker reads the credential from its service credentials directory. The desktop sends the model selection and task consent. Keep this configuration private and test each provider with a synthetic workspace before expanding use.
