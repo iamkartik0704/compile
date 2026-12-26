@@ -63,7 +63,7 @@ export default function CloudBYOKOptions({
   }
 
   const active = Boolean(pass?.expiresAt && Date.parse(pass.expiresAt) > Date.now())
-  const { name, model, direct } = availableCloudKeyProviders[provider]
+  const { name, model, direct, private: privateWorker } = availableCloudKeyProviders[provider]
   return (
     <div className="workspace-byok-options">
       {active ? (
@@ -87,18 +87,24 @@ export default function CloudBYOKOptions({
           ))}
         </select>
       </label>
-      <label>
-        {name} API key
-        <input type="password" autoComplete="off" spellCheck={false} maxLength={193} ref={keyInput}
-          onChange={() => { if (consent) onConsent(false) }} />
-      </label>
-      <small>
-        {direct ? 'Use a dedicated key and set a provider spending limit if available.' : 'Use an OpenRouter inference key with a spending limit.'}
-        {' '}Compile keeps the key in worker memory for this task. {name} bills your account for {model} calls.
-      </small>
+      {privateWorker ? (
+        <small>Your private worker uses its configured {name} key. {name} bills the project for {model} calls.</small>
+      ) : (
+        <>
+          <label>
+            {name} API key
+            <input type="password" autoComplete="off" spellCheck={false} maxLength={193} ref={keyInput}
+              onChange={() => { if (consent) onConsent(false) }} />
+          </label>
+          <small>
+            {direct ? 'Use a dedicated key and set a provider spending limit if available.' : 'Use an OpenRouter inference key with a spending limit.'}
+            {' '}Compile keeps the key in worker memory for this task. {name} bills your account for {model} calls.
+          </small>
+        </>
+      )}
       <label className="workspace-background-option">
         <input type="checkbox" checked={Boolean(consent)} onChange={event => onConsent(event.target.checked)} />
-        Allow Compile to use this key in the cloud for this task
+        {privateWorker ? 'Send task excerpts and test output to ' + name : 'Allow Compile to use this key in the cloud for this task'}
       </label>
     </div>
   )

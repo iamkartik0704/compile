@@ -1970,13 +1970,14 @@ the new code
           if (!Object.hasOwn(availableCloudKeyProviders, provider)) {
             throw new Error('This background AI provider is unavailable.')
           }
+          const providerConfig = availableCloudKeyProviders[provider]
           const keyInput = workspaceBYOKKeyInput.current
-          const key = keyInput?.value.trim() ?? ''
-          if (!key || !workspaceTaskOptions.byokConsent) {
-            throw new Error('Enter your API key and opt in before sending this task.')
+          const key = providerConfig.private ? '' : keyInput?.value.trim() ?? ''
+          if ((!providerConfig.private && !key) || !workspaceTaskOptions.byokConsent) {
+            throw new Error(providerConfig.private ? 'Opt in to send this task to your provider.' : 'Enter your API key and opt in before sending this task.')
           }
           byok = { provider, key, consent: true }
-          keyInput.value = ''
+          if (keyInput) keyInput.value = ''
           setWorkspaceTaskOptions(previous => ({ ...previous, byokConsent: false }))
         }
         saveLocalCloudTask(id, { workspace })

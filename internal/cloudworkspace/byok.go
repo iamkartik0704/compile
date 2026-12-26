@@ -17,57 +17,6 @@ const byokFunding = "openrouter"
 const openRouterWorkspaceModel = "qwen/qwen3-coder-next"
 const byokMaxOutputTokens = 2048
 
-var workspaceFunctions = []struct {
-	name        string
-	description string
-	arguments   map[string]string
-}{
-	{"search", "Find literal text or a filename.", map[string]string{"query": "string", "path": "string"}},
-	{"read", "Read a relative file before editing it.", map[string]string{"path": "string", "start": "integer", "lines": "integer"}},
-	{"edit", "Stage a unique replacement or propose a new file.", map[string]string{"path": "string", "search": "string", "replacement": "string", "create": "boolean"}},
-	{"test", "Run the configured tests on the current snapshot.", nil},
-	{"finish", "Summarize proposed changes and tests.", map[string]string{"summary": "string"}},
-}
-
-func workspaceFunctionTools() []any {
-	tools := make([]any, 0, len(workspaceFunctions))
-	for _, action := range workspaceFunctions {
-		properties := make(map[string]any, len(action.arguments))
-		for name, kind := range action.arguments {
-			properties[name] = map[string]string{"type": kind}
-		}
-		tools = append(tools, map[string]any{
-			"type": "function",
-			"function": map[string]any{
-				"name": action.name, "description": action.description,
-				"parameters": map[string]any{"type": "object", "properties": properties, "additionalProperties": false},
-			},
-		})
-	}
-	return tools
-}
-
-func workspaceFunctionAction(name, raw string) string {
-	for _, action := range workspaceFunctions {
-		if action.name != name {
-			continue
-		}
-		var args map[string]json.RawMessage
-		if json.Unmarshal([]byte(raw), &args) != nil || args == nil {
-			return ""
-		}
-		for field := range args {
-			if _, allowed := action.arguments[field]; !allowed {
-				return ""
-			}
-		}
-		args["tool"], _ = json.Marshal(name)
-		result, _ := json.Marshal(args)
-		return string(result)
-	}
-	return ""
-}
-
 var errBYOKPass = errors.New("A cloud day pass with a task remaining is required.")
 
 // BYOKRequest is used only on submission. Credentials are never part of a Job.
@@ -86,10 +35,12 @@ type keyProvider struct {
 }
 
 var keyProviders = map[string]keyProvider{
-	byokFunding:           openRouterProvider(openRouterWorkspaceModel),
-	"openrouter-deepseek": openRouterProvider("deepseek/deepseek-v4.1-flash-1214"),
-	"openrouter-gemini":   openRouterProvider("google/gemini-3.5-flash"),
-	"openrouter-openai":   openRouterProvider("openai/gpt-oss-120b"),
+	byokFunding: {
+		name: "OpenRouter", model: openRouterWorkspaceModel,
+		checkURL:      "https://openrouter.ai/api/v1/key",
+		completionURL: "https://openrouter.ai/api/v1/chat/completions",
+		keyPattern:    regexp.MustCompile(`^sk-or-[A-Za-z0-9_-]{20,180}$`),
+	},
 	"anthropic": {
 		name: "Anthropic", model: "claude-haiku-5-5",
 		checkURL:      "https://api.anthropic.com/v1/models/claude-haiku-5-5",
@@ -97,47 +48,80 @@ var keyProviders = map[string]keyProvider{
 		keyPattern:    regexp.MustCompile(`^sk-ant-api[0-9]{2}-[A-Za-z0-9_-]{20,180}$`),
 	},
 	"groq": {
-		name: "Groq", model: "openai/gpt-oss-20b",
+		name: "Groq", model: "qwen/qwen3.8-27b",
 		checkURL:      "https://api.groq.com/openai/v1/models",
 		completionURL: "https://api.groq.com/openai/v1/chat/completions",
 		keyPattern:    regexp.MustCompile(`^gsk_[A-Za-z0-9_-]{20,180}$`),
 	},
-}
-
-var openRouterKeyPattern = regexp.MustCompile(`^sk-or-[A-Za-z0-9_-]{20,180}$`)
-
-func openRouterProvider(model string) keyProvider {
-	return keyProvider{
-		name: "OpenRouter", model: model,
-		checkURL:      "https://openrouter.ai/api/v1/key",
-		completionURL: "https://openrouter.ai/api/v1/chat/completions",
-		keyPattern:    openRouterKeyPattern,
-	}
+	"gemini": {
+		name: "Google Gemini", model: "gemini-3.8-flash",
+		checkURL:      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash",
+		completionURL: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+	},
+	"deepseek": {
+		name: "DeepSeek", model: "deepseek-flash",
+		checkURL:      "https://api.deepseek.com/models",
+		completionURL: "https://api.deepseek.com/chat/completions",
+	},
+	"openai": {
+		name: "OpenAI", model: "gpt-5-mini",
+		checkURL:      "https://api.openai.com/v1/models/gpt-5-mini",
+		completionURL: "https://api.openai.com/v1/chat/completions",
+	},
 }
 
 func (b *byokService) provider(funding string) (keyProvider, bool) {
 	provider, supported := keyProviders[funding]
+	if supported && provider.keyPattern == nil {
+		return provider, b != nil && b.privateKeys[funding] != ""
+	}
 	return provider, b != nil && supported && (provider.name == "OpenRouter" || b.directEnabled)
 }
 
 func (p keyProvider) authorize(req *http.Request, key string) {
-	if p.name == "Anthropic" {
+	switch p.name {
+	case "Anthropic":
 		req.Header.Set("x-api-key", key)
 		req.Header.Set("anthropic-version", "2023-06-01")
-		return
+	case "Google Gemini":
+		req.Header.Set("x-goog-api-key", key)
+	default:
+		req.Header.Set("Authorization", "Bearer "+key)
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
 }
 
 type byokService struct {
 	client        *http.Client
 	keys          map[string]string // Protected by Service.mu. Never serialized.
+	privateKeys   map[string]string // Set at startup for the single private pilot account.
 	directEnabled bool
 }
 
 // EnableBYOK must run before serving requests or starting the worker.
 func (s *Service) EnableBYOK(directProviders bool) {
 	s.byok = &byokService{client: networkClient, keys: make(map[string]string), directEnabled: directProviders}
+}
+
+var privateProviderKey = regexp.MustCompile(`^[A-Za-z0-9_-]{20,512}$`)
+
+// EnablePrivateBYOK uses project credentials installed by the operator on their own worker.
+func (s *Service) EnablePrivateBYOK(keys map[string]string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	if s.byok == nil || len(s.allowed) != 1 {
+		return errors.New("private provider keys require a personal-key worker with exactly one allowed Compile account")
+	}
+	privateKeys := make(map[string]string, len(keys))
+	for id, key := range keys {
+		provider, ok := keyProviders[id]
+		if !ok || provider.keyPattern != nil || !privateProviderKey.MatchString(key) || strings.HasPrefix(key, "sk-admin-") {
+			return errors.New("invalid private inference provider or credential")
+		}
+		privateKeys[id] = key
+	}
+	s.byok.privateKeys = privateKeys
+	return nil
 }
 
 type cloudPassState struct {
@@ -224,6 +208,7 @@ func (b *byokService) checkKey(ctx context.Context, provider keyProvider, key st
 	if provider.name != "OpenRouter" {
 		var model struct {
 			ID   string `json:"id"`
+			Name string `json:"name"`
 			Data []struct {
 				ID string `json:"id"`
 			} `json:"data"`
@@ -231,14 +216,12 @@ func (b *byokService) checkKey(ctx context.Context, provider keyProvider, key st
 		if err := decodeResponse(res, &model, 128<<10); err != nil {
 			return errors.New("Could not verify the API key on " + provider.name + ".")
 		}
-		if provider.name == "Anthropic" && model.ID == provider.model {
+		if model.ID == provider.model || (provider.name == "Google Gemini" && model.Name == "models/"+provider.model) {
 			return nil
 		}
-		if provider.name == "Groq" {
-			for _, entry := range model.Data {
-				if entry.ID == provider.model {
-					return nil
-				}
+		for _, entry := range model.Data {
+			if entry.ID == provider.model {
+				return nil
 			}
 		}
 		return errors.New("Could not verify model access on " + provider.name + ".")
@@ -269,30 +252,34 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 		"model":    provider.model,
 		"messages": []map[string]string{{"role": "user", "content": prompt}},
 	}
-	useFunction := provider.name == "Groq" || provider.model == "openai/gpt-oss-120b"
-	if useFunction {
-		// The provider formats the action. The workspace agent validates and executes it.
-		fields["messages"] = []map[string]string{
-			{"role": "system", "content": "Choose one of the provided workspace functions. Compile executes the functions. Call exactly one function with the arguments for the next step."},
-			{"role": "user", "content": prompt},
-		}
-		fields["tools"] = workspaceFunctionTools()
-		fields["tool_choice"] = "required"
-	}
 	switch provider.name {
 	case "Groq":
 		fields["max_completion_tokens"] = byokMaxOutputTokens
-		fields["reasoning_effort"] = "low"
-		fields["parallel_tool_calls"] = false
+		fields["reasoning_effort"] = "none"
+		fields["response_format"] = map[string]string{"type": "json_object"}
 	case "Anthropic":
 		fields["max_tokens"] = byokMaxOutputTokens
 		fields["thinking"] = map[string]string{"type": "disabled"}
+	case "DeepSeek":
+		fields["max_tokens"] = byokMaxOutputTokens
+		fields["thinking"] = map[string]string{"type": "disabled"}
+		fields["response_format"] = map[string]string{"type": "json_object"}
+	case "OpenAI":
+		fields["max_completion_tokens"] = byokMaxOutputTokens
+		fields["reasoning_effort"] = "minimal"
+		fields["response_format"] = map[string]string{"type": "json_object"}
+	case "Google Gemini":
+		fields = map[string]any{
+			"contents": []any{map[string]any{"role": "user", "parts": []map[string]string{{"text": prompt}}}},
+			"generationConfig": map[string]any{
+				"maxOutputTokens":  byokMaxOutputTokens,
+				"responseMimeType": "application/json",
+				"thinkingConfig":   map[string]string{"thinkingLevel": "MINIMAL"},
+			},
+		}
 	case "OpenRouter":
 		fields["max_tokens"] = byokMaxOutputTokens
 		fields["provider"] = map[string]any{"data_collection": "deny", "require_parameters": true}
-		if provider.model != openRouterWorkspaceModel {
-			fields["reasoning"] = map[string]string{"effort": "low"}
-		}
 	}
 	payload, err := json.Marshal(fields)
 	if err != nil {
@@ -325,20 +312,21 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 	var reply struct {
 		Choices []struct {
 			Message struct {
-				Content   string `json:"content"`
-				ToolCalls []struct {
-					Type     string `json:"type"`
-					Function struct {
-						Name      string `json:"name"`
-						Arguments string `json:"arguments"`
-					} `json:"function"`
-				} `json:"tool_calls"`
+				Content string `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
 		Content []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
+		Candidates []struct {
+			Content struct {
+				Parts []struct {
+					Text    string `json:"text"`
+					Thought bool   `json:"thought"`
+				} `json:"parts"`
+			} `json:"content"`
+		} `json:"candidates"`
 	}
 	if err := decodeResponse(res, &reply, 128<<10); err != nil {
 		return "", errors.New(provider.name + " did not return a workspace response.")
@@ -352,16 +340,16 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 			}
 		}
 		content = message.String()
-	} else if len(reply.Choices) == 1 {
-		message := reply.Choices[0].Message
-		if useFunction {
-			calls := message.ToolCalls
-			if len(calls) == 1 && calls[0].Type == "function" {
-				content = workspaceFunctionAction(calls[0].Function.Name, calls[0].Function.Arguments)
+	} else if provider.name == "Google Gemini" && len(reply.Candidates) == 1 {
+		var message strings.Builder
+		for _, part := range reply.Candidates[0].Content.Parts {
+			if !part.Thought {
+				message.WriteString(part.Text)
 			}
-		} else {
-			content = message.Content
 		}
+		content = message.String()
+	} else if len(reply.Choices) == 1 {
+		content = reply.Choices[0].Message.Content
 	}
 	if strings.TrimSpace(content) == "" || strings.Contains(content, key) {
 		return "", errors.New(provider.name + " returned an unusable workspace response.")

@@ -27,21 +27,22 @@ func TestBYOKTaskUsesPassAndSurvivesDesktopDisconnect(t *testing.T) {
 		{"", "sk-or-v1-" + strings.Repeat("f", 64), "openrouter",
 			"https://openrouter.ai/api/v1/key", "https://openrouter.ai/api/v1/chat/completions",
 			"qwen/qwen3-coder-next", "max_tokens"},
-		{"openrouter-deepseek", "sk-or-v1-" + strings.Repeat("f", 64), "openrouter-deepseek",
-			"https://openrouter.ai/api/v1/key", "https://openrouter.ai/api/v1/chat/completions",
-			"deepseek/deepseek-v4.1-flash-1214", "max_tokens"},
-		{"openrouter-gemini", "sk-or-v1-" + strings.Repeat("f", 64), "openrouter-gemini",
-			"https://openrouter.ai/api/v1/key", "https://openrouter.ai/api/v1/chat/completions",
-			"google/gemini-3.5-flash", "max_tokens"},
-		{"openrouter-openai", "sk-or-v1-" + strings.Repeat("f", 64), "openrouter-openai",
-			"https://openrouter.ai/api/v1/key", "https://openrouter.ai/api/v1/chat/completions",
-			"openai/gpt-oss-120b", "max_tokens"},
+		{"deepseek", "sk-" + strings.Repeat("d", 48), "deepseek",
+			"https://api.deepseek.com/models", "https://api.deepseek.com/chat/completions",
+			"deepseek-flash", "max_tokens"},
+		{"gemini", "AQ" + strings.Repeat("f", 48), "gemini",
+			"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash",
+			"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+			"gemini-3.8-flash", "maxOutputTokens"},
+		{"openai", "sk-proj-" + strings.Repeat("a", 48), "openai",
+			"https://api.openai.com/v1/models/gpt-5-mini", "https://api.openai.com/v1/chat/completions",
+			"gpt-5-mini", "max_completion_tokens"},
 		{"anthropic", "sk-ant-api03-" + strings.Repeat("a", 64), "anthropic",
 			"https://api.anthropic.com/v1/models/claude-haiku-5-5", "https://api.anthropic.com/v1/messages",
 			"claude-haiku-5-5", "max_tokens"},
 		{"groq", "gsk_" + strings.Repeat("g", 64), "groq",
 			"https://api.groq.com/openai/v1/models", "https://api.groq.com/openai/v1/chat/completions",
-			"openai/gpt-oss-20b", "max_completion_tokens"},
+			"qwen/qwen3.8-27b", "max_completion_tokens"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.funding, func(t *testing.T) {
@@ -117,7 +118,8 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 	// so the feature configuration does not change while requests are served.
 	server.Close()
 	direct := funding == "anthropic" || funding == "groq"
-	if direct {
+	private := funding == "gemini" || funding == "deepseek" || funding == "openai"
+	if direct || private {
 		service.EnableBYOK(false)
 		openRouterOnly := httptest.NewServer(service.Handler())
 		_, err := Request(ctx, openRouterOnly.URL, owner, "submit", submission.ID, submission)
@@ -127,6 +129,16 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 		}
 	}
 	service.EnableBYOK(direct)
+	if private {
+		service.allowed = append(service.allowed, "33333333-3333-4333-8333-333333333333")
+		if err := service.EnablePrivateBYOK(map[string]string{provider: key}); err == nil {
+			t.Fatal("enabled private project credentials on a shared worker")
+		}
+		service.allowed = service.allowed[:1]
+		if err := service.EnablePrivateBYOK(map[string]string{provider: key}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var calls atomic.Int32
 	steps := []string{
 		`{"tool":"read","path":"sum.cjs"}`,
@@ -140,6 +152,10 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 				req.Header.Get("Authorization") != "" {
 				t.Error("unexpected Anthropic authentication")
 			}
+		} else if funding == "gemini" {
+			if req.Header.Get("x-goog-api-key") != key || req.Header.Get("Authorization") != "" {
+				t.Error("unexpected Gemini authentication")
+			}
 		} else if req.Header.Get("Authorization") != "Bearer "+key || req.Header.Get("x-api-key") != "" {
 			t.Error("unexpected inference authentication")
 		}
@@ -150,9 +166,11 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 				t.Error("key verification must use a metadata endpoint")
 			}
 			switch funding {
-			case "anthropic":
+			case "anthropic", "openai":
 				sendJSON(response, 200, map[string]string{"id": model})
-			case "groq":
+			case "gemini":
+				sendJSON(response, 200, map[string]string{"name": "models/" + model})
+			case "groq", "deepseek":
 				sendJSON(response, 200, map[string]any{"data": []map[string]string{{"id": model}}})
 			default:
 				sendJSON(response, 200, map[string]any{"data": map[string]float64{"limit": 1, "limit_remaining": 0.5}})
@@ -160,17 +178,22 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 		case completionURL:
 			raw, err := io.ReadAll(req.Body)
 			var fields map[string]any
-			if req.Method != http.MethodPost || err != nil || bytes.Contains(raw, []byte(key)) ||
-				json.Unmarshal(raw, &fields) != nil || fields["model"] != model || fields[capField] != float64(2048) {
+			if req.Method != http.MethodPost || err != nil || bytes.Contains(raw, []byte(key)) || json.Unmarshal(raw, &fields) != nil {
 				t.Error("unexpected inference request limits or credential in prompt")
 			}
-			if !direct && !bytes.Contains(raw, []byte(`"data_collection":"deny"`)) {
+			if funding == "gemini" {
+				config, _ := fields["generationConfig"].(map[string]any)
+				if config[capField] != float64(2048) || config["responseMimeType"] != "application/json" {
+					t.Error("unexpected Gemini generation limits")
+				}
+			} else if fields["model"] != model || fields[capField] != float64(2048) {
+				t.Error("unexpected model or output limit")
+			}
+			if funding == byokFunding && !bytes.Contains(raw, []byte(`"data_collection":"deny"`)) {
 				t.Error("missing OpenRouter data collection preference")
 			}
-			useFunction := funding == "groq" || funding == "openrouter-openai"
-			if useFunction && (fields["tool_choice"] != "required" ||
-				!bytes.Contains(raw, []byte(`"name":"read"`)) || !bytes.Contains(raw, []byte(`"name":"test"`))) {
-				t.Error("missing structured workspace action request")
+			if funding == "groq" && (fields["reasoning_effort"] != "none" || !bytes.Contains(raw, []byte(`"response_format":{"type":"json_object"}`))) {
+				t.Error("Groq requests must use the verified JSON response format")
 			}
 			at := int(calls.Add(1)) - 1
 			if at >= len(steps) {
@@ -182,22 +205,11 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 					{"type": "thinking", "thinking": "ignore this block"},
 					{"type": "text", "text": steps[at]},
 				}})
-			} else if useFunction {
-				var call map[string]any
-				if err := json.Unmarshal([]byte(steps[at]), &call); err != nil {
-					return nil, err
-				}
-				name := call["tool"].(string)
-				delete(call, "tool")
-				args, err := json.Marshal(call)
-				if err != nil {
-					return nil, err
-				}
-				sendJSON(response, 200, map[string]any{"choices": []any{
-					map[string]any{"message": map[string]any{"tool_calls": []any{
-						map[string]any{"type": "function", "function": map[string]string{
-							"name": name, "arguments": string(args),
-						}},
+			} else if funding == "gemini" {
+				sendJSON(response, 200, map[string]any{"candidates": []any{
+					map[string]any{"content": map[string]any{"parts": []any{
+						map[string]any{"thought": true, "text": "ignore this part"},
+						map[string]string{"text": steps[at]},
 					}}},
 				}})
 			} else {
@@ -218,6 +230,12 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 		t.Fatal("accepted an unsupported provider")
 	}
 	submission.BYOK.Provider = provider
+	if private {
+		if _, err := Request(ctx, server.URL, owner, "submit", submission.ID, submission); err == nil {
+			t.Fatal("accepted a desktop-supplied key for a private provider")
+		}
+		submission.BYOK.Key = ""
+	}
 	submission.BYOK.Consent = false
 	if _, err := Request(ctx, server.URL, owner, "submit", submission.ID, submission); err == nil {
 		t.Fatal("accepted the key without consent")

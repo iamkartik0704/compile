@@ -16,9 +16,9 @@ Create a dedicated inference key, select its provider, and opt in for the task. 
 
 | Provider | Model | Key setup |
 | --- | --- | --- |
-| OpenRouter | Qwen3 Coder Next, DeepSeek V4.1 Flash, Google Gemini 3.5 Flash, or OpenAI GPT-OSS 120B | [Set a spending limit on the OpenRouter inference key](https://openrouter.ai/docs/api_reference/authentication). All four models use an OpenRouter credential. Compile sets OpenRouter's data collection preference to deny. |
+| OpenRouter | Qwen3 Coder Next | [Set a spending limit on the OpenRouter inference key](https://openrouter.ai/docs/api_reference/authentication). Compile sets OpenRouter's data collection preference to deny. |
 | Anthropic | Claude Haiku 5.5 | Create an inference key in a dedicated Claude workspace and [set a workspace spend limit](https://platform.claude.com/docs/en/manage-claude/spend-limits). |
-| Groq | GPT-OSS 20B | Create a [dedicated project key](https://console.groq.com/docs/projects) and review [Groq's data controls](https://console.groq.com/docs/your-data). |
+| Groq | Qwen 3.8 27B | Create a [dedicated project key](https://console.groq.com/docs/projects) and review [Groq's data controls](https://console.groq.com/docs/your-data). |
 
 The day pass covers Compile's cloud execution and workspace queue. The provider bills inference separately. Compile caps output at 2,048 tokens per model call and limits tasks to 18 steps and 10 minutes. Compile can check the spending limit on OpenRouter keys. For Anthropic and Groq, the provider manages account and project spending outside Compile.
 
@@ -64,3 +64,20 @@ Compile sends the key to its cloud worker over HTTPS. The application holds the 
 6. To add Anthropic and Groq to the staging pilot, configure `COMPILE_CLOUD_BYOK_DIRECT_ENABLED=true` on the worker and `VITE_COMPILE_CLOUD_BYOK_DIRECT=true` when building the dedicated client. The existing pass migration and credits function cover all supported models. Confirm the coordinator can reach `api.anthropic.com` and `api.groq.com` over HTTPS while keeping the test sandboxes offline. Use small provider budgets to repeat the close-and-reopen test with each direct provider. Confirm the same pass is reused, each executed task uses one start, and each inference request appears on the selected provider account.
 
 Nirvana references: [Agent Sandbox VMs](https://docs.nirvanalabs.io/cloud/compute/agent-sandboxes/agent-sandboxes-vm/) and [Sandbox lifecycle API](https://docs.nirvanalabs.io/cloud/compute/agent-sandboxes/api-reference).
+
+## Use Gemini, DeepSeek, or OpenAI on a private pilot worker
+
+Run a dedicated worker on a host you administer. Set `COMPILE_CLOUD_BYOK_ENABLED=true` and set `COMPILE_CLOUD_ALLOWED_USERS` to your single verified Compile account. The worker refuses to start with private provider credentials and multiple allowed accounts. It sends inference calls directly to the chosen provider, which bills the project that owns the key. The same Compile day pass covers the workspace run.
+
+Install only the provider credentials you intend to use. Store each key in a root-owned file readable only by root. Use a restricted paid Gemini project key, a DeepSeek key from your own project, or an OpenAI project service-account key with only the inference and model-read permissions the worker needs. [Gemini API keys](https://ai.google.dev/gemini-api/docs/api-key) · [DeepSeek API](https://api-docs.deepseek.com/) · [OpenAI service accounts](https://developers.openai.com/api/docs/guides/api-keys)
+
+Add the relevant lines to a systemd drop-in with `sudo systemctl edit compile-cloud-workspace`.
+
+```ini
+[Service]
+LoadCredential=gemini-api-key:/etc/compile-workspace-credentials/gemini
+LoadCredential=deepseek-api-key:/etc/compile-workspace-credentials/deepseek
+LoadCredential=openai-api-key:/etc/compile-workspace-credentials/openai
+```
+
+Restart the worker. Build the dedicated client with `VITE_COMPILE_CLOUD_PRIVATE_PROVIDERS=gemini,deepseek,openai`, listing only the providers configured on your worker. In **Run in background · Personal API key**, choose Gemini 3.8 Flash, DeepSeek V4.1 Flash, or GPT-5 mini. The worker reads the credential from its service credentials directory. The desktop sends the model selection and task consent. Keep this configuration private and test each provider with a synthetic workspace before expanding use.
