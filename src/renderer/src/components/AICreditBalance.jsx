@@ -153,7 +153,7 @@ function CreditShop({ refreshBalance, starterCouponEnabled }) {
   )
 }
 
-function CreditAccount({ busy }) {
+function CreditAccount({ busy, walletRevision }) {
   const [balance, setBalance] = useState(null)
   const [revision, setRevision] = useState(0)
   const [balanceError, setBalanceError] = useState(false)
@@ -171,7 +171,7 @@ function CreditAccount({ busy }) {
       () => { if (active) setBalanceError(true) },
     )
     return () => { active = false }
-  }, [busy, revision])
+  }, [busy, revision, walletRevision])
 
   return (
     <div className="ai-credit-account">
@@ -187,9 +187,9 @@ function CreditAccount({ busy }) {
   )
 }
 
-export function AICreditBalance({ busy }) {
+export function AICreditBalance({ busy, walletRevision }) {
   const userId = useAuthStore(state => state.user?.id)
-  return userId ? <CreditAccount key={userId} busy={busy} /> : (
+  return userId ? <CreditAccount key={userId} busy={busy} walletRevision={walletRevision} /> : (
     <div className="ai-credit-balance" role="status">
       <strong>AI credits</strong>
       <span>Sign in to use credits</span>

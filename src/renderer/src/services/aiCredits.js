@@ -17,9 +17,17 @@ export async function withHostedCredits(config = {}) {
   }
 }
 
-export async function requestCredits(body) {
+export async function requestCredits(body, expectedOwner) {
   const { supabase } = await import('../lib/supabase')
-  const { data, error } = await supabase.functions.invoke('ai-credits', { body })
+  let headers
+  if (expectedOwner) {
+    const { data, error } = await supabase.auth.getSession()
+    if (error || !data.session?.access_token || data.session.user.id !== expectedOwner) {
+      throw new Error('Your Compile account changed. Sign in again to use the cloud pass.')
+    }
+    headers = { Authorization: `Bearer ${data.session.access_token}` }
+  }
+  const { data, error } = await supabase.functions.invoke('ai-credits', { body, headers })
   if (error) {
     const problem = await error.context?.json?.().catch(() => null)
     throw new Error(problem?.error || 'AI credits are temporarily unavailable.')

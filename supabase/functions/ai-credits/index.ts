@@ -106,6 +106,7 @@ export function createHandler(
       id.trim()
     ),
   );
+  const cloudBYOKEnabled = env("COMPILE_CLOUD_BYOK_ENABLED") === "true";
   const queueConfigured = Boolean(queueOrigin || queueKey);
   const queue = (() => {
     try {
@@ -238,7 +239,6 @@ export function createHandler(
             "Cloud tasks are unavailable for this account.",
           );
         }
-        if (!queue) throw new RequestError(503, "The AI queue is unavailable.");
         user = { id: backgroundOwner };
       } else {
         const authorization = req.headers.get("Authorization") ?? "";
@@ -268,7 +268,50 @@ export function createHandler(
         }
       }
       const data = await readBody(req);
+      const passAction = data.action;
+      if (
+        passAction === "cloud_pass_status" || passAction === "cloud_pass_buy" ||
+        passAction === "cloud_pass_start"
+      ) {
+        const fromWorker = passAction === "cloud_pass_start";
+        if (
+          !cloudBYOKEnabled || !backgroundUsers.has(user.id) ||
+          fromWorker !== background || (!background && !user.email_confirmed_at)
+        ) {
+          throw new RequestError(
+            403,
+            "Personal-key cloud tasks are unavailable for this account.",
+          );
+        }
+        if (
+          passAction !== "cloud_pass_status" &&
+          (typeof data.requestId !== "string" ||
+            !requestIdPattern.test(data.requestId))
+        ) {
+          throw new RequestError(
+            400,
+            "A valid cloud pass request ID is required.",
+          );
+        }
+        if (
+          passAction === "cloud_pass_buy" && !Number.isSafeInteger(data.price)
+        ) {
+          throw new RequestError(
+            400,
+            "Confirm the displayed cloud pass price.",
+          );
+        }
+        return json(
+          await rpc("cloud_pass", {
+            p_user: user.id,
+            p_action: passAction.slice("cloud_pass_".length),
+            p_id: passAction === "cloud_pass_status" ? null : data.requestId,
+            p_price: passAction === "cloud_pass_buy" ? data.price : null,
+          }),
+        );
+      }
       if (background) {
+        if (!queue) throw new RequestError(503, "The AI queue is unavailable.");
         if (
           (data.action !== "generate" && data.action !== "cancel_queue") ||
           typeof data.requestId !== "string" ||

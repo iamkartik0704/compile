@@ -3,13 +3,15 @@ import { supabase } from '../lib/supabase'
 
 const origin = import.meta.env.VITE_COMPILE_CLOUD_WORKSPACE_URL
 export const cloudWorkspaceEnabled = creditsEnabled && Boolean(origin)
+export const cloudBYOKEnabled = cloudWorkspaceEnabled && import.meta.env.VITE_COMPILE_CLOUD_BYOK === 'true'
 
-export async function cloudWorkspace(action, { id = '', workspace = '', request = {} } = {}) {
+export async function cloudWorkspace(action, { id = '', workspace = '', request = {}, byok = null, expectedOwner = null } = {}) {
   const { data, error } = await supabase.auth.getSession()
   if (error || !data.session?.access_token) throw new Error('Sign in to use cloud workspace tasks.')
+  if (byok && data.session.user.id !== expectedOwner) throw new Error('Sign in to the account that approved this task.')
   return window.api.cloudWorkspaceTask(origin, data.session.access_token, action, id, workspace, {
     task: '', runner: 'node', projectDir: '', ...request
-  })
+  }, byok)
 }
 
 export function localCloudTask(id) {

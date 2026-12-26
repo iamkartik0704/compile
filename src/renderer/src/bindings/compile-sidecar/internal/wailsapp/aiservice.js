@@ -36,10 +36,11 @@ export function ApplyWorkspaceEdit(workspace, edit) {
  * @param {string} id
  * @param {string} workspace
  * @param {workspaceagent$0.Request} request
+ * @param {cloudworkspace$0.BYOKRequest | null} byok
  * @returns {$CancellablePromise<cloudworkspace$0.Reply>}
  */
-export function CloudWorkspaceTask(origin, token, action, id, workspace, request) {
-    return $Call.ByID(3477561052, origin, token, action, id, workspace, request).then(/** @type {($result: any) => any} */(($result) => {
+export function CloudWorkspaceTask(origin, token, action, id, workspace, request, byok) {
+    return $Call.ByID(3477561052, origin, token, action, id, workspace, request, byok).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType0($result);
     }));
 }

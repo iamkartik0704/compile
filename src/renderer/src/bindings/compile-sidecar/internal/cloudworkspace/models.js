@@ -10,6 +10,44 @@ import { Create as $Create } from "@wailsio/runtime";
 // @ts-ignore: Unused imports
 import * as workspaceagent$0 from "../workspaceagent/models.js";
 
+/**
+ * BYOKRequest is used only on submission. Credentials are never part of a Job.
+ */
+export class BYOKRequest {
+    /**
+     * Creates a new BYOKRequest instance.
+     * @param {Partial<BYOKRequest>} [$$source = {}] - The source object to create the BYOKRequest.
+     */
+    constructor($$source = {}) {
+        if (!("key" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["key"] = "";
+        }
+        if (!("consent" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["consent"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new BYOKRequest instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {BYOKRequest}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new BYOKRequest(/** @type {Partial<BYOKRequest>} */($$parsedSource));
+    }
+}
+
 export class Job {
     /**
      * Creates a new Job instance.
@@ -71,6 +109,13 @@ export class Job {
              * @type {string | undefined}
              */
             this["error"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["funding"] = undefined;
         }
 
         Object.assign(this, $$source);

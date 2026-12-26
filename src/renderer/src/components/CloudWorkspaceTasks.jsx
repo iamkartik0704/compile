@@ -119,6 +119,7 @@ export default function CloudWorkspaceTasks({ projectRoot, initialId, onReview, 
               <button type="button" onClick={cancel} disabled={canceling}>Cancel task</button>
             )}
           </div>
+          {job.funding === 'openrouter' && <small>OpenRouter · Compile cloud day pass</small>}
           {job.error && <small role="status">{job.error}</small>}
           {job.result && <WorkspaceTaskReview
             task={{ ...job.result, edits: job.result.edits?.map(edit => ({ ...edit, status: reviewed[edit.path] })) }}

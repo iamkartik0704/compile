@@ -38,6 +38,17 @@
 .workspace-task-options label { display: grid; min-width: 0; gap: .25rem; }
 .workspace-task-options small { grid-column: 1 / -1; }
 
+.workspace-task-options .workspace-execution-option,
+.workspace-task-options .workspace-byok-options {
+  grid-column: 1 / -1;
+}
+
+.workspace-byok-options {
+  display: grid;
+  gap: .45rem;
+  min-width: 0;
+}
+
 .workspace-task-options .workspace-background-option {
   display: flex;
   align-items: center;

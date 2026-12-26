@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -57,7 +58,9 @@ func Request(ctx context.Context, origin, token, action, id string, submission *
 	if res.StatusCode >= 400 {
 		defer res.Body.Close()
 		var issue struct{ Error string }
-		if err := json.NewDecoder(io.LimitReader(res.Body, 16<<10)).Decode(&issue); err == nil && issue.Error != "" && len(issue.Error) <= 300 {
+		if err := json.NewDecoder(io.LimitReader(res.Body, 16<<10)).Decode(&issue); err == nil && issue.Error != "" &&
+			len(issue.Error) <= 300 && (submission == nil || submission.BYOK == nil ||
+			!strings.Contains(issue.Error, submission.BYOK.Key)) {
 			return Reply{}, errors.New(issue.Error)
 		}
 		return Reply{}, errors.New("the cloud workspace service could not complete the request")

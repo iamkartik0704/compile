@@ -38,6 +38,7 @@ type Submission struct {
 	Label    string                 `json:"label"`
 	Request  workspaceagent.Request `json:"request"`
 	Snapshot []byte                 `json:"snapshot"`
+	BYOK     *BYOKRequest           `json:"byok,omitempty"`
 }
 
 type Job struct {
@@ -49,6 +50,7 @@ type Job struct {
 	Steps   []workspaceagent.Progress `json:"steps,omitempty"`
 	Result  *workspaceagent.Result    `json:"result,omitempty"`
 	Error   string                    `json:"error,omitempty"`
+	Funding string                    `json:"funding,omitempty"`
 }
 
 type record struct {
@@ -63,16 +65,18 @@ func (j Job) active() bool {
 }
 
 type Service struct {
-	dir      string
-	auth     ai.HostedConfig
-	allowed  []string
-	runSuite workspaceagent.TestRunner
-	complete func(context.Context, string, string, func(string)) (string, error)
-	mu       sync.Mutex
-	jobs     map[string]record
-	cancel   map[string]context.CancelFunc
-	wake     chan struct{}
-	uploads  chan struct{}
+	dir           string
+	auth          ai.HostedConfig
+	backgroundKey string
+	byok          *byokService
+	allowed       []string
+	runSuite      workspaceagent.TestRunner
+	complete      func(context.Context, string, string, func(string)) (string, error)
+	mu            sync.Mutex
+	jobs          map[string]record
+	cancel        map[string]context.CancelFunc
+	wake          chan struct{}
+	uploads       chan struct{}
 }
 
 func NewService(dir string, auth ai.HostedConfig, creditKey string, allowed []string, runner workspaceagent.TestRunner) (*Service, error) {
@@ -92,7 +96,7 @@ func NewService(dir string, auth ai.HostedConfig, creditKey string, allowed []st
 	}
 	auth.ProjectURL = creditProject.String()
 	s := &Service{
-		dir: dir, auth: auth, allowed: allowed, runSuite: runner,
+		dir: dir, auth: auth, backgroundKey: creditKey, allowed: allowed, runSuite: runner,
 		jobs: make(map[string]record), cancel: make(map[string]context.CancelFunc),
 		wake: make(chan struct{}, 1), uploads: make(chan struct{}, maxUploads),
 	}
@@ -119,7 +123,7 @@ func NewService(dir string, auth ai.HostedConfig, creditKey string, allowed []st
 		if err := json.Unmarshal(raw, &saved); err != nil || saved.ID != name || !uuid.MatchString(saved.Owner) {
 			return nil, fmt.Errorf("could not read a stored cloud task %s", name)
 		}
-		if saved.active() && saved.Status != "queued" {
+		if saved.active() && (saved.Status != "queued" || saved.Funding == byokFunding) {
 			if saved.Status == "canceling" {
 				saved.Status = "canceled"
 			} else {
@@ -285,16 +289,21 @@ func (s *Service) execute(ctx context.Context, r record) {
 	if err == nil && sha256.Sum256(source) != r.SnapshotHash {
 		err = errors.New("task snapshot changed")
 	}
+	complete := workspaceagent.Completer(func(ctx context.Context, prompt string) (string, error) {
+		return s.complete(ctx, r.Owner, prompt, func(state string) {
+			if state == "queued" {
+				update("waiting-for-ai", nil)
+			} else {
+				update("running", nil)
+			}
+		})
+	})
+	if err == nil && r.Funding == byokFunding {
+		complete, err = s.startBYOK(ctx, r)
+	}
 	if err == nil {
-		result, err = workspaceagent.RunCloudSnapshot(ctx, source, r.Request, func(ctx context.Context, prompt string) (string, error) {
-			return s.complete(ctx, r.Owner, prompt, func(state string) {
-				if state == "queued" {
-					update("waiting-for-ai", nil)
-				} else {
-					update("running", nil)
-				}
-			})
-		}, func(step workspaceagent.Progress) { update("running", &step) }, s.runSuite)
+		result, err = workspaceagent.RunCloudSnapshot(ctx, source, r.Request, complete,
+			func(step workspaceagent.Progress) { update("running", &step) }, s.runSuite)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -304,6 +313,8 @@ func (s *Service) execute(ctx context.Context, r record) {
 	switch {
 	case current.Status == "canceling":
 		current.Status = "canceled"
+	case errors.Is(err, errBYOKPass):
+		current.Status, current.Error = "failed", errBYOKPass.Error()
 	case err != nil:
 		current.Status, current.Error = "failed", "The cloud task could not complete. Start a new task to retry."
 	case result.Notice != "" && len(result.Edits) == 0:
@@ -320,6 +331,9 @@ func (s *Service) execute(ctx context.Context, r record) {
 // finish runs under the service lock. Failed disk writes keep the last durable
 // state and never cause a model call to be replayed.
 func (s *Service) finish(r record) bool {
+	if s.byok != nil {
+		delete(s.byok.keys, r.ID)
+	}
 	if err := s.save(r); err != nil {
 		slog.Error("could not save cloud workspace outcome")
 		return false

@@ -1,12 +1,20 @@
 # Background workspace tasks
 
-In a configured desktop build, choose **Compile AI (credits)**, open **Workspace task**, and choose **Run in background**. Submit the task and wait for the queued confirmation before closing Compile. Reopen the IDE with the same account and use **Cloud tasks** to see the status, cancel, or review the result. Open the original workspace on the device that submitted the task to apply edits. The same account can read results on a different device.
+In a configured desktop build, open **Workspace task** and choose **Run in background · Compile AI** under **Execution**. Submit the task and wait for the queued confirmation before closing Compile. Reopen the IDE with the same account and use **Cloud tasks** to see the status, cancel, or review the result. Open the original workspace on the device that submitted the task to apply edits. The same account can read results on a different device.
 
 The pilot supports Node.js projects that can use Node's built-in test runner with offline dependencies. It accepts up to 4 MiB of eligible saved files from the Git worktree, including working-tree edits and non-ignored untracked files. The capture excludes symlinks, Git metadata, common credentials and dependency directories. A file with embedded secrets can still be included. Only submit repositories you have permission to send to Compile and Nirvana.
 
 The trusted Go worker stages text edits and stores the result. Each test pass runs in a separate ephemeral Nirvana sandbox, reusing the current Node.js test adapter. The trusted bridge accepts the signed upload. A Linux seccomp policy blocks network connections for the archive extractor, tests, and their descendants. They execute as a separate unprivileged user. The bridge runs a kernel probe before declaring itself ready, and the worker requires the isolation response before sending the snapshot. The sandbox receives no model, Supabase or Nirvana credentials. The worker deletes the sandbox after the test and sets an expiration as a fallback. It removes source snapshots after the task ends and retains task results for up to 24 hours. Only the account that submitted the task can read or cancel it.
 
 The worker uses the same inference queue and wallet as interactive Compile AI. A single task can make multiple independently metered model calls. Queue waiting and sandbox test time do not consume AI tokens. Canceling stops further calls. A model call already in progress may settle for tokens it used. The initial worker runs one job at a time, accepts at most eight active or queued jobs in total, and allows one active or queued job per account. Client disconnects do not stop accepted jobs. A worker restart keeps queued jobs and completed results and marks interrupted jobs failed so their model calls are never replayed by the worker.
+
+## Use a personal model key in the pilot
+
+Choose **Run in background · OpenRouter key** and buy a cloud day pass for **20,000 Compile credits**. The pass provides four task starts over 24 hours from purchase. Purchase requires a separate click every time. A task canceled while queued uses no start. A task that reaches the worker can use one start even if it fails or is canceled during execution.
+
+Create a dedicated [OpenRouter inference key with a spending limit](https://openrouter.ai/docs/api_reference/authentication), paste it, and opt in for the task. Compile uses `qwen/qwen3-coder-next`, requests providers that do not collect data, and caps output at 2,048 tokens per model call. OpenRouter bills inference separately. The day pass covers Compile's cloud execution and the shared workspace queue. The workspace agent has an 18-step and 10-minute execution limit.
+
+Compile sends the key to its cloud worker over HTTPS. The application holds the credential only in process memory for that task and does not send it to the test sandbox. Close Compile after you see the queued confirmation. If the cloud worker restarts, queued and running personal-key jobs fail because there is no saved key. You can review completed results afterward. An API call already in flight can still be billed after cancellation.
 
 ## Deploy a staging pilot
 
@@ -43,5 +51,6 @@ The worker uses the same inference queue and wallet as interactive Compile AI. A
    ```
 
 4. Set `VITE_COMPILE_CLOUD_WORKSPACE_URL` to the staging worker's HTTPS origin in the desktop build, alongside the existing Supabase and credits settings. Leave the URL empty in public builds during the pilot. Submit a small Node.js fixture with a failing test. Close Compile once the task is queued. Reopen it, check the diff and test result, then verify the ledger against the model calls. Also check cancellation while waiting behind occupied inference slots, another account's access, stale local edits, and removal of the test sandbox.
+5. For the personal-key pilot, apply `20261226000000_cloud_byok_passes.sql` to staging and set `COMPILE_CLOUD_BYOK_ENABLED=true` on both the worker and the credits Edge Function. Use the same pilot account allowlist on both services. Set `VITE_COMPILE_CLOUD_BYOK=true` when building the dedicated client. Keep HTTPS request-body logging and crash dumps disabled for the worker and reverse proxy. Use encrypted swap or disable swap on the worker host. Verify the pass debit, cancel a queued task to confirm its allowance is unchanged, then close and reopen the IDE after submitting an authorized task. Verify one pass start, the OpenRouter activity record, and the proposed edit.
 
 Nirvana references: [Agent Sandbox VMs](https://docs.nirvanalabs.io/cloud/compute/agent-sandboxes/agent-sandboxes-vm/) and [Sandbox lifecycle API](https://docs.nirvanalabs.io/cloud/compute/agent-sandboxes/api-reference).
