@@ -16,7 +16,7 @@ import { DSAExplainer } from './components/DSAExplainer'
 import { CIReplayAttachment, CIReplayTrace } from './components/CIReplayAttachment'
 import { WorkspaceTaskOptions, WorkspaceTaskReview } from './components/WorkspaceTask'
 import CloudWorkspaceTasks from './components/CloudWorkspaceTasks'
-import { cloudBYOKEnabled, cloudWorkspace, cloudWorkspaceEnabled, saveLocalCloudTask } from './services/cloudWorkspace'
+import { cloudBYOKDirectEnabled, cloudBYOKEnabled, cloudKeyProviders, cloudWorkspace, cloudWorkspaceEnabled, saveLocalCloudTask } from './services/cloudWorkspace'
 import { AICreditBalance } from './components/AICreditBalance'
 import { creditsEnabled, HOSTED_MODEL, withHostedCredits } from './services/aiCredits'
 import { GitTimeline } from './components/GitTimeline'
@@ -1964,12 +1964,16 @@ the new code
         }
         let byok = null
         if (execution === 'byok') {
+          const provider = workspaceTaskOptions.byokProvider ?? 'openrouter'
+          if (!Object.hasOwn(cloudKeyProviders, provider) || (provider !== 'openrouter' && !cloudBYOKDirectEnabled)) {
+            throw new Error('This background AI provider is unavailable.')
+          }
           const keyInput = workspaceBYOKKeyInput.current
           const key = keyInput?.value.trim() ?? ''
-          if (!/^sk-or-[A-Za-z0-9_-]{20,180}$/.test(key) || !workspaceTaskOptions.byokConsent) {
-            throw new Error('Enter an OpenRouter API key and opt in before sending this task.')
+          if (!key || !workspaceTaskOptions.byokConsent) {
+            throw new Error('Enter your API key and opt in before sending this task.')
           }
-          byok = { key, consent: true }
+          byok = { provider, key, consent: true }
           keyInput.value = ''
           setWorkspaceTaskOptions(previous => ({ ...previous, byokConsent: false }))
         }
@@ -1979,7 +1983,7 @@ the new code
         } })
         updateMessage({
           content: 'Workspace task queued. Open Cloud tasks to follow progress or review the result.',
-          modelId: byok ? 'OpenRouter' : HOSTED_MODEL,
+          modelId: byok ? cloudKeyProviders[byok.provider].name : HOSTED_MODEL,
         })
         setCloudTaskSelection(id)
         setCloudTasksOpen(true)

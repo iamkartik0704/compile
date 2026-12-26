@@ -19,6 +19,13 @@ export class BYOKRequest {
      * @param {Partial<BYOKRequest>} [$$source = {}] - The source object to create the BYOKRequest.
      */
     constructor($$source = {}) {
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["provider"] = undefined;
+        }
         if (!("key" in $$source)) {
             /**
              * @member

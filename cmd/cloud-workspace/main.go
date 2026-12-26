@@ -58,7 +58,7 @@ func run() error {
 		return err
 	}
 	if os.Getenv("COMPILE_CLOUD_BYOK_ENABLED") == "true" {
-		service.EnableBYOK()
+		service.EnableBYOK(os.Getenv("COMPILE_CLOUD_BYOK_DIRECT_ENABLED") == "true")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

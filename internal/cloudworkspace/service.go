@@ -123,7 +123,7 @@ func NewService(dir string, auth ai.HostedConfig, creditKey string, allowed []st
 		if err := json.Unmarshal(raw, &saved); err != nil || saved.ID != name || !uuid.MatchString(saved.Owner) {
 			return nil, fmt.Errorf("could not read a stored cloud task %s", name)
 		}
-		if saved.active() && (saved.Status != "queued" || saved.Funding == byokFunding) {
+		if saved.active() && (saved.Status != "queued" || saved.Funding != "") {
 			if saved.Status == "canceling" {
 				saved.Status = "canceled"
 			} else {
@@ -298,7 +298,7 @@ func (s *Service) execute(ctx context.Context, r record) {
 			}
 		})
 	})
-	if err == nil && r.Funding == byokFunding {
+	if err == nil && r.Funding != "" {
 		complete, err = s.startBYOK(ctx, r)
 	}
 	if err == nil {

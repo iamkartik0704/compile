@@ -4,6 +4,12 @@ import { supabase } from '../lib/supabase'
 const origin = import.meta.env.VITE_COMPILE_CLOUD_WORKSPACE_URL
 export const cloudWorkspaceEnabled = creditsEnabled && Boolean(origin)
 export const cloudBYOKEnabled = cloudWorkspaceEnabled && import.meta.env.VITE_COMPILE_CLOUD_BYOK === 'true'
+export const cloudBYOKDirectEnabled = cloudBYOKEnabled && import.meta.env.VITE_COMPILE_CLOUD_BYOK_DIRECT === 'true'
+export const cloudKeyProviders = {
+  openrouter: { name: 'OpenRouter', model: 'Qwen3 Coder Next' },
+  anthropic: { name: 'Anthropic', model: 'Claude Haiku 5.5' },
+  groq: { name: 'Groq', model: 'GPT-OSS 20B' },
+}
 
 export async function cloudWorkspace(action, { id = '', workspace = '', request = {}, byok = null, expectedOwner = null } = {}) {
   const { data, error } = await supabase.auth.getSession()

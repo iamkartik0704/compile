@@ -21,9 +21,30 @@ import (
 )
 
 func TestBYOKTaskUsesPassAndSurvivesDesktopDisconnect(t *testing.T) {
+	cases := []struct {
+		provider, key, funding, checkURL, completionURL, model, capField string
+	}{
+		{"", "sk-or-v1-" + strings.Repeat("f", 64), "openrouter",
+			"https://openrouter.ai/api/v1/key", "https://openrouter.ai/api/v1/chat/completions",
+			"qwen/qwen3-coder-next", "max_tokens"},
+		{"anthropic", "sk-ant-api03-" + strings.Repeat("a", 64), "anthropic",
+			"https://api.anthropic.com/v1/models/claude-haiku-5-5", "https://api.anthropic.com/v1/messages",
+			"claude-haiku-5-5", "max_tokens"},
+		{"groq", "gsk_" + strings.Repeat("g", 64), "groq",
+			"https://api.groq.com/openai/v1/models", "https://api.groq.com/openai/v1/chat/completions",
+			"openai/gpt-oss-20b", "max_completion_tokens"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.funding, func(t *testing.T) {
+			checkBYOKTask(t, tc.provider, tc.key, tc.funding, tc.checkURL, tc.completionURL, tc.model, tc.capField)
+		})
+	}
+}
+
+func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL, model, capField string) {
+	t.Helper()
 	dir := t.TempDir()
 	workerKey := strings.Repeat("b", 64)
-	key := "sk-or-v1-" + strings.Repeat("f", 64)
 	var starts atomic.Int32
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/auth/v1/user" {
@@ -78,7 +99,7 @@ func TestBYOKTaskUsesPassAndSurvivesDesktopDisconnect(t *testing.T) {
 	defer cancel()
 	submission := &Submission{
 		ID: newID(), Label: "fixture", Request: workspaceagent.Request{Task: "Fix the sum", Runner: "node"},
-		Snapshot: archiveOf(t, "sum.cjs", "return 1\n"), BYOK: &BYOKRequest{Key: key, Consent: true},
+		Snapshot: archiveOf(t, "sum.cjs", "return 1\n"), BYOK: &BYOKRequest{Provider: provider, Key: key, Consent: true},
 	}
 	if _, err := Request(ctx, server.URL, owner, "submit", submission.ID, submission); err == nil {
 		t.Fatal("accepted personal-key submission with the pilot disabled")
@@ -86,7 +107,16 @@ func TestBYOKTaskUsesPassAndSurvivesDesktopDisconnect(t *testing.T) {
 	// Enable before starting the worker or admitting tasks. Make a fresh server
 	// so the feature configuration does not change while requests are served.
 	server.Close()
-	service.EnableBYOK()
+	if funding != byokFunding {
+		service.EnableBYOK(false)
+		openRouterOnly := httptest.NewServer(service.Handler())
+		_, err := Request(ctx, openRouterOnly.URL, owner, "submit", submission.ID, submission)
+		openRouterOnly.Close()
+		if err == nil || !strings.Contains(err.Error(), "provider is unavailable") {
+			t.Fatal("direct providers must be gated independently")
+		}
+	}
+	service.EnableBYOK(true)
 	var calls atomic.Int32
 	steps := []string{
 		`{"tool":"read","path":"sum.cjs"}`,
@@ -95,35 +125,66 @@ func TestBYOKTaskUsesPassAndSurvivesDesktopDisconnect(t *testing.T) {
 		`{"tool":"finish","summary":"Fixed the initial value."}`,
 	}
 	service.byok.client = &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Scheme != "https" || req.URL.Host != "openrouter.ai" || req.Header.Get("Authorization") != "Bearer "+key {
-			t.Error("unexpected OpenRouter endpoint or credential")
+		if funding == "anthropic" {
+			if req.Header.Get("x-api-key") != key || req.Header.Get("anthropic-version") != "2023-06-01" ||
+				req.Header.Get("Authorization") != "" {
+				t.Error("unexpected Anthropic authentication")
+			}
+		} else if req.Header.Get("Authorization") != "Bearer "+key || req.Header.Get("x-api-key") != "" {
+			t.Error("unexpected inference authentication")
 		}
 		response := httptest.NewRecorder()
-		switch req.URL.Path {
-		case "/api/v1/key":
-			sendJSON(response, 200, map[string]any{"data": map[string]float64{"limit": 1, "limit_remaining": 0.5}})
-		case "/api/v1/chat/completions":
+		switch req.URL.String() {
+		case checkURL:
+			if req.Method != http.MethodGet {
+				t.Error("key verification must use a metadata endpoint")
+			}
+			switch funding {
+			case "openrouter":
+				sendJSON(response, 200, map[string]any{"data": map[string]float64{"limit": 1, "limit_remaining": 0.5}})
+			case "anthropic":
+				sendJSON(response, 200, map[string]string{"id": model})
+			case "groq":
+				sendJSON(response, 200, map[string]any{"data": []map[string]string{{"id": model}}})
+			}
+		case completionURL:
 			raw, err := io.ReadAll(req.Body)
-			if err != nil || bytes.Contains(raw, []byte(key)) || !bytes.Contains(raw, []byte(openRouterWorkspaceModel)) ||
-				!bytes.Contains(raw, []byte(`"max_tokens":2048`)) || !bytes.Contains(raw, []byte(`"data_collection":"deny"`)) {
-				t.Error("unexpected OpenRouter request limits or credential in prompt")
+			var fields map[string]any
+			if req.Method != http.MethodPost || err != nil || bytes.Contains(raw, []byte(key)) ||
+				json.Unmarshal(raw, &fields) != nil || fields["model"] != model || fields[capField] != float64(2048) {
+				t.Error("unexpected inference request limits or credential in prompt")
+			}
+			if funding == byokFunding && !bytes.Contains(raw, []byte(`"data_collection":"deny"`)) {
+				t.Error("missing OpenRouter data collection preference")
 			}
 			at := int(calls.Add(1)) - 1
 			if at >= len(steps) {
 				t.Error("the model request was replayed")
 				return nil, fmt.Errorf("unexpected provider call")
 			}
-			sendJSON(response, 200, map[string]any{"choices": []any{
-				map[string]any{"message": map[string]string{"content": steps[at]}},
-			}})
+			if funding == "anthropic" {
+				sendJSON(response, 200, map[string]any{"content": []map[string]string{
+					{"type": "thinking", "thinking": "ignore this block"},
+					{"type": "text", "text": steps[at]},
+				}})
+			} else {
+				sendJSON(response, 200, map[string]any{"choices": []any{
+					map[string]any{"message": map[string]string{"content": steps[at]}},
+				}})
+			}
 		default:
-			t.Error("unexpected OpenRouter path")
+			t.Error("unexpected inference URL")
 			response.WriteHeader(404)
 		}
 		return response.Result(), nil
 	})}
 	server = httptest.NewServer(service.Handler())
 	defer server.Close()
+	submission.BYOK.Provider = "unsupported-provider"
+	if _, err := Request(ctx, server.URL, owner, "submit", submission.ID, submission); err == nil {
+		t.Fatal("accepted an unsupported provider")
+	}
+	submission.BYOK.Provider = provider
 	submission.BYOK.Consent = false
 	if _, err := Request(ctx, server.URL, owner, "submit", submission.ID, submission); err == nil {
 		t.Fatal("accepted the key without consent")
@@ -148,7 +209,7 @@ func TestBYOKTaskUsesPassAndSurvivesDesktopDisconnect(t *testing.T) {
 	desktop, disconnect := context.WithCancel(ctx)
 	reply, err := Request(desktop, server.URL, owner, "submit", submission.ID, submission)
 	disconnect()
-	if err != nil || reply.Job.Status != "queued" || reply.Job.Funding != byokFunding {
+	if err != nil || reply.Job.Status != "queued" || reply.Job.Funding != funding {
 		t.Fatalf("submit did not return a queued personal-key task: %v", err)
 	}
 	if _, err := Request(ctx, server.URL, owner, "submit", submission.ID, submission); err != nil {
@@ -189,6 +250,13 @@ func TestBYOKTaskUsesPassAndSurvivesDesktopDisconnect(t *testing.T) {
 }
 
 func TestRestartDropsQueuedPersonalKeyJobs(t *testing.T) {
+	for _, funding := range []string{"openrouter", "anthropic", "groq"} {
+		t.Run(funding, func(t *testing.T) { checkRestartDropsQueuedPersonalKeyJob(t, funding) })
+	}
+}
+
+func checkRestartDropsQueuedPersonalKeyJob(t *testing.T, funding string) {
+	t.Helper()
 	dir := t.TempDir()
 	config := ai.HostedConfig{ProjectURL: "http://127.0.0.1", PublishableKey: "test-public"}
 	key := strings.Repeat("b", 64)
@@ -199,7 +267,7 @@ func TestRestartDropsQueuedPersonalKeyJobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task := record{Job: Job{ID: newID(), Status: "queued", Created: time.Now(), Funding: byokFunding}, Owner: owner}
+	task := record{Job: Job{ID: newID(), Status: "queued", Created: time.Now(), Funding: funding}, Owner: owner}
 	if err := service.save(task); err != nil {
 		t.Fatal(err)
 	}

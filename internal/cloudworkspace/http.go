@@ -107,21 +107,33 @@ func (s *Service) submit(w http.ResponseWriter, req *http.Request, owner string)
 		return
 	}
 	funding := ""
+	var provider keyProvider
 	if input.BYOK != nil {
 		if s.byok == nil {
 			problem(w, http.StatusForbidden, "Personal-key cloud tasks are unavailable.")
 			return
 		}
-		if !input.BYOK.Consent || !openRouterKey.MatchString(input.BYOK.Key) {
-			problem(w, http.StatusBadRequest, "Provide an OpenRouter API key and consent to use it for this task.")
+		funding = input.BYOK.Provider
+		if funding == "" {
+			funding = byokFunding // Older desktop builds submit OpenRouter keys without a provider.
+		}
+		var supported bool
+		provider, supported = keyProviders[funding]
+		if !supported || (funding != byokFunding && !s.byok.directEnabled) {
+			problem(w, http.StatusBadRequest, "This background AI provider is unavailable.")
+			return
+		}
+		if !input.BYOK.Consent || !provider.keyPattern.MatchString(input.BYOK.Key) {
+			problem(w, http.StatusBadRequest, "Provide a "+provider.name+" inference key and consent to use it for this task.")
 			return
 		}
 		if strings.Contains(input.Request.Task, input.BYOK.Key) ||
+			strings.Contains(input.Request.ProjectDir, input.BYOK.Key) ||
+			strings.Contains(input.Label, input.BYOK.Key) ||
 			bytes.Contains(input.Snapshot, []byte(input.BYOK.Key)) {
-			problem(w, http.StatusBadRequest, "Remove the OpenRouter key from the task prompt and workspace files.")
+			problem(w, http.StatusBadRequest, "Remove the provider key from the task and workspace files.")
 			return
 		}
-		funding = byokFunding
 	}
 	hash := sha256.Sum256(input.Snapshot)
 	replay := func(old record) {
@@ -143,7 +155,7 @@ func (s *Service) submit(w http.ResponseWriter, req *http.Request, owner string)
 		problem(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !s.checkFunding(w, req, input.BYOK) {
+	if !s.checkFunding(w, req, input.BYOK, provider) {
 		return
 	}
 	s.mu.Lock()
@@ -191,7 +203,7 @@ func (s *Service) submit(w http.ResponseWriter, req *http.Request, owner string)
 	sendJSON(w, http.StatusAccepted, r.Job)
 }
 
-func (s *Service) checkFunding(w http.ResponseWriter, req *http.Request, byok *BYOKRequest) bool {
+func (s *Service) checkFunding(w http.ResponseWriter, req *http.Request, byok *BYOKRequest, provider keyProvider) bool {
 	token := req.Header.Get("Authorization")
 	if byok == nil {
 		hasCredits, err := s.hasCredits(req.Context(), token)
@@ -217,7 +229,7 @@ func (s *Service) checkFunding(w http.ResponseWriter, req *http.Request, byok *B
 		problem(w, http.StatusPaymentRequired, errBYOKPass.Error())
 		return false
 	}
-	if err := s.byok.checkKey(req.Context(), byok.Key); err != nil {
+	if err := s.byok.checkKey(req.Context(), provider, byok.Key); err != nil {
 		problem(w, http.StatusUnprocessableEntity, err.Error())
 		return false
 	}

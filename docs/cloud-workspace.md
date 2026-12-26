@@ -10,9 +10,17 @@ The worker uses the same inference queue and wallet as interactive Compile AI. A
 
 ## Use a personal model key in the pilot
 
-Choose **Run in background · OpenRouter key** and buy a cloud day pass for **20,000 Compile credits**. The pass provides four task starts over 24 hours from purchase. Purchase requires a separate click every time. A task canceled while queued uses no start. A task that reaches the worker can use one start even if it fails or is canceled during execution.
+Choose **Run in background · Personal API key** and buy a cloud day pass for **20,000 Compile credits**. Builds with only OpenRouter enabled show **Run in background · OpenRouter key**. The pass provides four task starts over 24 hours from purchase, shared across supported providers. Purchase requires a separate click every time. A task canceled while queued uses no start. A task that reaches the worker can use one start even if it fails or is canceled during execution.
 
-Create a dedicated [OpenRouter inference key with a spending limit](https://openrouter.ai/docs/api_reference/authentication), paste it, and opt in for the task. Compile uses `qwen/qwen3-coder-next`, requests providers that do not collect data, and caps output at 2,048 tokens per model call. OpenRouter bills inference separately. The day pass covers Compile's cloud execution and the shared workspace queue. The workspace agent has an 18-step and 10-minute execution limit.
+Create a dedicated inference key, select its provider, and opt in for the task. The worker verifies key and model access before accepting the job. Direct providers bill inference to your provider account and apply their own data policies.
+
+| Provider | Model | Key setup |
+| --- | --- | --- |
+| OpenRouter | Qwen3 Coder Next | [Set a spending limit on the inference key](https://openrouter.ai/docs/api_reference/authentication). Compile sets OpenRouter's data collection preference to deny. |
+| Anthropic | Claude Haiku 5.5 | Create an inference key in a dedicated Claude workspace and [set a workspace spend limit](https://platform.claude.com/docs/en/manage-claude/spend-limits). |
+| Groq | GPT-OSS 20B | Create a [dedicated project key](https://console.groq.com/docs/projects) and review [Groq's data controls](https://console.groq.com/docs/your-data). |
+
+The day pass covers Compile's cloud execution and workspace queue. The provider bills inference separately. Compile caps output at 2,048 tokens per model call and limits tasks to 18 steps and 10 minutes. Compile can check the spending limit on OpenRouter keys. For Anthropic and Groq, the provider manages account and project spending outside Compile.
 
 Compile sends the key to its cloud worker over HTTPS. The application holds the credential only in process memory for that task and does not send it to the test sandbox. Close Compile after you see the queued confirmation. If the cloud worker restarts, queued and running personal-key jobs fail because there is no saved key. You can review completed results afterward. An API call already in flight can still be billed after cancellation.
 
@@ -52,5 +60,7 @@ Compile sends the key to its cloud worker over HTTPS. The application holds the 
 
 4. Set `VITE_COMPILE_CLOUD_WORKSPACE_URL` to the staging worker's HTTPS origin in the desktop build, alongside the existing Supabase and credits settings. Leave the URL empty in public builds during the pilot. Submit a small Node.js fixture with a failing test. Close Compile once the task is queued. Reopen it, check the diff and test result, then verify the ledger against the model calls. Also check cancellation while waiting behind occupied inference slots, another account's access, stale local edits, and removal of the test sandbox.
 5. For the personal-key pilot, apply `20261226000000_cloud_byok_passes.sql` to staging and set `COMPILE_CLOUD_BYOK_ENABLED=true` on both the worker and the credits Edge Function. Use the same pilot account allowlist on both services. Set `VITE_COMPILE_CLOUD_BYOK=true` when building the dedicated client. Keep HTTPS request-body logging and crash dumps disabled for the worker and reverse proxy. Use encrypted swap or disable swap on the worker host. Verify the pass debit, cancel a queued task to confirm its allowance is unchanged, then close and reopen the IDE after submitting an authorized task. Verify one pass start, the OpenRouter activity record, and the proposed edit.
+
+6. To add Anthropic and Groq to the staging pilot, configure `COMPILE_CLOUD_BYOK_DIRECT_ENABLED=true` on the worker and `VITE_COMPILE_CLOUD_BYOK_DIRECT=true` when building the dedicated client. The existing pass migration and credits function cover all three providers. Confirm the coordinator can reach `api.anthropic.com` and `api.groq.com` over HTTPS while keeping the test sandboxes offline. Use small provider budgets to repeat the close-and-reopen test with each direct provider. Confirm the same pass is reused, each executed task uses one start, and each inference request appears on the selected provider account.
 
 Nirvana references: [Agent Sandbox VMs](https://docs.nirvanalabs.io/cloud/compute/agent-sandboxes/agent-sandboxes-vm/) and [Sandbox lifecycle API](https://docs.nirvanalabs.io/cloud/compute/agent-sandboxes/api-reference).
