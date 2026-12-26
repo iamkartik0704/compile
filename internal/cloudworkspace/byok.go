@@ -64,8 +64,8 @@ var keyProviders = map[string]keyProvider{
 		completionURL: "https://api.deepseek.com/chat/completions",
 	},
 	"openai": {
-		name: "OpenAI", model: "gpt-5-mini",
-		checkURL:      "https://api.openai.com/v1/models/gpt-5-mini",
+		name: "OpenAI", model: "gpt-5.4-mini",
+		checkURL:      "https://api.openai.com/v1/models/gpt-5.4-mini",
 		completionURL: "https://api.openai.com/v1/chat/completions",
 	},
 }
@@ -266,7 +266,7 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 		fields["response_format"] = map[string]string{"type": "json_object"}
 	case "OpenAI":
 		fields["max_completion_tokens"] = byokMaxOutputTokens
-		fields["reasoning_effort"] = "minimal"
+		fields["reasoning_effort"] = "none"
 		fields["response_format"] = map[string]string{"type": "json_object"}
 	case "Google Gemini":
 		fields = map[string]any{
@@ -274,7 +274,7 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 			"generationConfig": map[string]any{
 				"maxOutputTokens":  byokMaxOutputTokens,
 				"responseMimeType": "application/json",
-				"thinkingConfig":   map[string]string{"thinkingLevel": "MINIMAL"},
+				"thinkingConfig":   map[string]string{"thinkingLevel": "LOW"},
 			},
 		}
 	case "OpenRouter":

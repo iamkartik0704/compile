@@ -12,7 +12,7 @@ export const cloudKeyProviders = {
   groq: { name: 'Groq', model: 'Qwen 3.8 27B', direct: true },
   gemini: { name: 'Google Gemini', model: 'Gemini 3.8 Flash', private: true },
   deepseek: { name: 'DeepSeek', model: 'DeepSeek V4.1 Flash', private: true },
-  openai: { name: 'OpenAI', model: 'GPT-5 mini', private: true },
+  openai: { name: 'OpenAI', model: 'GPT-5.4 mini', private: true },
 }
 export const availableCloudKeyProviders = Object.fromEntries(
   Object.entries(cloudKeyProviders).filter(([id, provider]) =>
