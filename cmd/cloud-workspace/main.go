@@ -76,20 +76,23 @@ func run() error {
 			if err := service.EnablePrivateBYOK(keys); err != nil {
 				return err
 			}
-			for _, id := range []string{"custom", "oss"} {
-				prefix := "COMPILE_CLOUD_" + strings.ToUpper(id)
-				baseURL := strings.TrimSpace(os.Getenv(prefix + "_BASE_URL"))
-				model := strings.TrimSpace(os.Getenv(prefix + "_MODEL"))
-				if baseURL == "" && model == "" {
-					continue
-				}
-				data, err := os.ReadFile(filepath.Join(credentialsDir, id+"-api-key"))
-				if err != nil || len(data) > 1024 {
-					return errors.New("could not read the private endpoint credential for " + id)
-				}
-				if err := service.EnablePrivateEndpoint(id, baseURL, model, strings.TrimSpace(string(data))); err != nil {
-					return err
-				}
+		}
+		for _, id := range []string{"custom", "oss"} {
+			prefix := "COMPILE_CLOUD_" + strings.ToUpper(id)
+			baseURL := strings.TrimSpace(os.Getenv(prefix + "_BASE_URL"))
+			model := strings.TrimSpace(os.Getenv(prefix + "_MODEL"))
+			if baseURL == "" && model == "" {
+				continue
+			}
+			if credentialsDir == "" {
+				return errors.New("configure a systemd inference credential for " + id)
+			}
+			data, err := os.ReadFile(filepath.Join(credentialsDir, id+"-api-key"))
+			if err != nil || len(data) > 1024 {
+				return errors.New("could not read the private endpoint credential for " + id)
+			}
+			if err := service.EnablePrivateEndpoint(id, baseURL, model, strings.TrimSpace(string(data))); err != nil {
+				return err
 			}
 		}
 	}

@@ -19,7 +19,6 @@ Create a dedicated inference key, select its provider, and opt in for the task. 
 | OpenRouter | Qwen3 Coder Next | [Set a spending limit on the OpenRouter inference key](https://openrouter.ai/docs/api_reference/authentication). Compile sets OpenRouter's data collection preference to deny. |
 | Anthropic | Claude Haiku 5.5 | Create an inference key in a dedicated Claude workspace and [set a workspace spend limit](https://platform.claude.com/docs/en/manage-claude/spend-limits). |
 | Groq | Qwen 3.8 27B | Create a [dedicated project key](https://console.groq.com/docs/projects) and review [Groq's data controls](https://console.groq.com/docs/your-data). |
-
 | Qwen | Qwen Plus | Use an Alibaba Cloud Model Studio Beijing DashScope inference key. For a different region or workspace-specific URL, configure a private Custom endpoint. |
 | Mistral | Mistral Small 4 | Use a Mistral workspace inference key. |
 | Meta | Muse Spark 1.3 | Use a Meta Model API key. |
@@ -87,7 +86,6 @@ LoadCredential=openai-api-key:/etc/compile-workspace-credentials/openai
 ```
 
 Restart the worker. Build the dedicated client with `VITE_COMPILE_CLOUD_PRIVATE_PROVIDERS=gemini,deepseek,openai`, listing only the providers configured on your worker. In **Run in background · Personal API key**, choose Gemini 3.5 Flash-Lite, DeepSeek V4.1 Flash, or GPT-5.4 mini. The worker reads the credential from its service credentials directory. The desktop sends the model selection and task consent. Keep this configuration private and test each provider with a synthetic workspace before expanding use.
-
 
 ## Use a Custom or Open Source endpoint on a private pilot worker
 
