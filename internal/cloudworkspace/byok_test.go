@@ -43,6 +43,27 @@ func TestBYOKTaskUsesPassAndSurvivesDesktopDisconnect(t *testing.T) {
 		{"groq", "gsk_" + strings.Repeat("g", 64), "groq",
 			"https://api.groq.com/openai/v1/models", "https://api.groq.com/openai/v1/chat/completions",
 			"qwen/qwen3.8-27b", "max_completion_tokens"},
+		{"qwen", "sk-" + strings.Repeat("q", 32), "qwen",
+			"https://dashscope.aliyuncs.com/compatible-mode/v1/models", "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+			"qwen-plus", "max_tokens"},
+		{"mistral", strings.Repeat("m", 32), "mistral",
+			"https://api.mistral.ai/v1/models", "https://api.mistral.ai/v1/chat/completions",
+			"mistral-small-2603", "max_tokens"},
+		{"meta", strings.Repeat("m", 40), "meta",
+			"https://api.meta.ai/v1/models", "https://api.meta.ai/v1/chat/completions",
+			"muse-spark-1.3", "max_completion_tokens"},
+		{"nvidia", "nvapi-" + strings.Repeat("n", 36), "nvidia",
+			"https://integrate.api.nvidia.com/v1/models", "https://integrate.api.nvidia.com/v1/chat/completions",
+			"qwen/qwen4-35b-a3b", "max_tokens"},
+		{"huggingface", "hf_" + strings.Repeat("h", 36), "huggingface",
+			"https://router.huggingface.co/v1/models", "https://router.huggingface.co/v1/chat/completions",
+			"Qwen/Qwen3-Coder-Next:parasail", "max_tokens"},
+		{"custom", "key-" + strings.Repeat("c", 32), "custom",
+			"https://inference.example/team/v1/models", "https://inference.example/team/v1/chat/completions",
+			"team-model", "max_tokens"},
+		{"oss", "key-" + strings.Repeat("o", 32), "oss",
+			"https://inference.example/team/v1/models", "https://inference.example/team/v1/chat/completions",
+			"open-weights", "max_tokens"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.funding, func(t *testing.T) {
@@ -117,8 +138,9 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 	// Enable before starting the worker or admitting tasks. Make a fresh server
 	// so the feature configuration does not change while requests are served.
 	server.Close()
-	direct := funding == "anthropic" || funding == "groq"
-	private := funding == "gemini" || funding == "deepseek" || funding == "openai"
+	endpoint := funding == "custom" || funding == "oss"
+	private := funding == "gemini" || funding == "deepseek" || funding == "openai" || endpoint
+	direct := !private && funding != byokFunding
 	if direct || private {
 		service.EnableBYOK(false)
 		openRouterOnly := httptest.NewServer(service.Handler())
@@ -131,11 +153,17 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 	service.EnableBYOK(direct)
 	if private {
 		service.allowed = append(service.allowed, "33333333-3333-4333-8333-333333333333")
-		if err := service.EnablePrivateBYOK(map[string]string{provider: key}); err == nil {
+		enablePrivate := func() error {
+			if endpoint {
+				return service.EnablePrivateEndpoint(provider, "https://inference.example/team/v1", model, key)
+			}
+			return service.EnablePrivateBYOK(map[string]string{provider: key})
+		}
+		if err := enablePrivate(); err == nil {
 			t.Fatal("enabled private project credentials on a shared worker")
 		}
 		service.allowed = service.allowed[:1]
-		if err := service.EnablePrivateBYOK(map[string]string{provider: key}); err != nil {
+		if err := enablePrivate(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -170,10 +198,12 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 				sendJSON(response, 200, map[string]string{"id": model})
 			case "gemini":
 				sendJSON(response, 200, map[string]string{"name": "models/" + model})
-			case "groq", "deepseek":
-				sendJSON(response, 200, map[string]any{"data": []map[string]string{{"id": model}}})
-			default:
+			case "huggingface":
+				sendJSON(response, 200, map[string]any{"data": []map[string]string{{"id": "Qwen/Qwen3-Coder-Next"}}})
+			case byokFunding:
 				sendJSON(response, 200, map[string]any{"data": map[string]float64{"limit": 1, "limit_remaining": 0.5}})
+			default:
+				sendJSON(response, 200, map[string]any{"data": []map[string]string{{"id": model}}})
 			}
 		case completionURL:
 			raw, err := io.ReadAll(req.Body)
@@ -194,6 +224,18 @@ func checkBYOKTask(t *testing.T, provider, key, funding, checkURL, completionURL
 			}
 			if funding == "groq" && (fields["reasoning_effort"] != "none" || !bytes.Contains(raw, []byte(`"response_format":{"type":"json_object"}`))) {
 				t.Error("Groq requests must use the verified JSON response format")
+			}
+			switch funding {
+			case "qwen", "mistral", "meta", "huggingface":
+				if !bytes.Contains(raw, []byte(`"response_format":{"type":"json_object"}`)) {
+					t.Error("missing JSON response format")
+				}
+			}
+			if funding == "qwen" && fields["enable_thinking"] != false {
+				t.Error("Qwen JSON mode requires a non-thinking request")
+			}
+			if funding == "meta" && fields["reasoning_effort"] != "minimal" {
+				t.Error("Meta requests must use minimal reasoning")
 			}
 			at := int(calls.Add(1)) - 1
 			if at >= len(steps) {

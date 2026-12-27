@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -34,6 +35,8 @@ type keyProvider struct {
 	keyPattern    *regexp.Regexp
 }
 
+var dedicatedInferenceKey = regexp.MustCompile(`^[A-Za-z0-9_.-]{20,193}$`)
+
 var keyProviders = map[string]keyProvider{
 	byokFunding: {
 		name: "OpenRouter", model: openRouterWorkspaceModel,
@@ -53,6 +56,36 @@ var keyProviders = map[string]keyProvider{
 		completionURL: "https://api.groq.com/openai/v1/chat/completions",
 		keyPattern:    regexp.MustCompile(`^gsk_[A-Za-z0-9_-]{20,180}$`),
 	},
+	"qwen": {
+		name: "Qwen", model: "qwen-plus",
+		checkURL:      "https://dashscope.aliyuncs.com/compatible-mode/v1/models",
+		completionURL: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+		keyPattern:    dedicatedInferenceKey,
+	},
+	"mistral": {
+		name: "Mistral", model: "mistral-small-2603",
+		checkURL:      "https://api.mistral.ai/v1/models",
+		completionURL: "https://api.mistral.ai/v1/chat/completions",
+		keyPattern:    dedicatedInferenceKey,
+	},
+	"meta": {
+		name: "Meta", model: "muse-spark-1.3",
+		checkURL:      "https://api.meta.ai/v1/models",
+		completionURL: "https://api.meta.ai/v1/chat/completions",
+		keyPattern:    dedicatedInferenceKey,
+	},
+	"nvidia": {
+		name: "NVIDIA", model: "qwen/qwen4-35b-a3b",
+		checkURL:      "https://integrate.api.nvidia.com/v1/models",
+		completionURL: "https://integrate.api.nvidia.com/v1/chat/completions",
+		keyPattern:    regexp.MustCompile(`^nvapi-[A-Za-z0-9_-]{20,187}$`),
+	},
+	"huggingface": {
+		name: "Hugging Face", model: "Qwen/Qwen3-Coder-Next:parasail",
+		checkURL:      "https://router.huggingface.co/v1/models",
+		completionURL: "https://router.huggingface.co/v1/chat/completions",
+		keyPattern:    regexp.MustCompile(`^hf_[A-Za-z0-9]{20,190}$`),
+	},
 	"gemini": {
 		name: "Google Gemini", model: "gemini-3.5-flash-lite",
 		checkURL:      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite",
@@ -71,11 +104,17 @@ var keyProviders = map[string]keyProvider{
 }
 
 func (b *byokService) provider(funding string) (keyProvider, bool) {
+	if b == nil {
+		return keyProvider{}, false
+	}
+	if provider, configured := b.privateEndpoints[funding]; configured {
+		return provider, b.privateKeys[funding] != ""
+	}
 	provider, supported := keyProviders[funding]
 	if supported && provider.keyPattern == nil {
-		return provider, b != nil && b.privateKeys[funding] != ""
+		return provider, b.privateKeys[funding] != ""
 	}
-	return provider, b != nil && supported && (provider.name == "OpenRouter" || b.directEnabled)
+	return provider, supported && (funding == byokFunding || b.directEnabled)
 }
 
 func (p keyProvider) authorize(req *http.Request, key string) {
@@ -91,10 +130,11 @@ func (p keyProvider) authorize(req *http.Request, key string) {
 }
 
 type byokService struct {
-	client        *http.Client
-	keys          map[string]string // Protected by Service.mu. Never serialized.
-	privateKeys   map[string]string // Set at startup for the single private pilot account.
-	directEnabled bool
+	client           *http.Client
+	keys             map[string]string // Protected by Service.mu. Never serialized.
+	privateKeys      map[string]string // Set at startup for the single private pilot account.
+	privateEndpoints map[string]keyProvider
+	directEnabled    bool
 }
 
 // EnableBYOK must run before serving requests or starting the worker.
@@ -120,7 +160,52 @@ func (s *Service) EnablePrivateBYOK(keys map[string]string) error {
 		}
 		privateKeys[id] = key
 	}
-	s.byok.privateKeys = privateKeys
+	if s.byok.privateKeys == nil {
+		s.byok.privateKeys = privateKeys
+	} else {
+		for id, key := range privateKeys {
+			s.byok.privateKeys[id] = key
+		}
+	}
+	return nil
+}
+
+// EnablePrivateEndpoint configures a Custom or Open Source model on a single-account worker.
+// The desktop supplies only the provider selection. The deployment owns the URL, model and credential.
+func (s *Service) EnablePrivateEndpoint(id, baseURL, model, key string) error {
+	if s.byok == nil || len(s.allowed) != 1 {
+		return errors.New("private endpoints require a personal-key worker with exactly one allowed Compile account")
+	}
+	var name string
+	switch id {
+	case "custom":
+		name = "Custom"
+	case "oss":
+		name = "Open Source"
+	default:
+		return errors.New("invalid private endpoint provider")
+	}
+	base, err := url.Parse(baseURL)
+	if err != nil || base.Scheme != "https" || base.Hostname() == "" || base.User != nil ||
+		base.RawQuery != "" || base.ForceQuery || base.Fragment != "" {
+		return errors.New("private model endpoint must be an HTTPS API base URL without credentials, query or fragment")
+	}
+	if model == "" || len(model) > 200 || strings.ContainsAny(model, "\n\r\t") ||
+		!privateProviderKey.MatchString(key) || strings.HasPrefix(key, "sk-admin-") {
+		return errors.New("invalid private endpoint model or credential")
+	}
+	if s.byok.privateEndpoints == nil {
+		s.byok.privateEndpoints = make(map[string]keyProvider)
+	}
+	if s.byok.privateKeys == nil {
+		s.byok.privateKeys = make(map[string]string)
+	}
+	s.byok.privateEndpoints[id] = keyProvider{
+		name: name, model: model,
+		checkURL:      base.JoinPath("models").String(),
+		completionURL: base.JoinPath("chat", "completions").String(),
+	}
+	s.byok.privateKeys[id] = key
 	return nil
 }
 
@@ -206,6 +291,11 @@ func (b *byokService) checkKey(ctx context.Context, provider keyProvider, key st
 		return errors.New(provider.name + " rejected the API key or model access.")
 	}
 	if provider.name != "OpenRouter" {
+		modelID := provider.model
+		if provider.name == "Hugging Face" {
+			// The request pins a host. The catalog returns the unsuffixed model ID.
+			modelID, _, _ = strings.Cut(modelID, ":")
+		}
 		var model struct {
 			ID   string `json:"id"`
 			Name string `json:"name"`
@@ -213,14 +303,14 @@ func (b *byokService) checkKey(ctx context.Context, provider keyProvider, key st
 				ID string `json:"id"`
 			} `json:"data"`
 		}
-		if err := decodeResponse(res, &model, 128<<10); err != nil {
+		if err := decodeResponse(res, &model, 4<<20); err != nil {
 			return errors.New("Could not verify the API key on " + provider.name + ".")
 		}
-		if model.ID == provider.model || (provider.name == "Google Gemini" && model.Name == "models/"+provider.model) {
+		if model.ID == modelID || (provider.name == "Google Gemini" && model.Name == "models/"+modelID) {
 			return nil
 		}
 		for _, entry := range model.Data {
-			if entry.ID == provider.model {
+			if entry.ID == modelID {
 				return nil
 			}
 		}
@@ -277,9 +367,21 @@ func (b *byokService) complete(ctx context.Context, provider keyProvider, key, p
 				"thinkingConfig":   map[string]string{"thinkingLevel": "MINIMAL"},
 			},
 		}
+	case "Meta":
+		fields["max_completion_tokens"] = byokMaxOutputTokens
+		fields["reasoning_effort"] = "minimal"
+		fields["response_format"] = map[string]string{"type": "json_object"}
+	case "Mistral", "Qwen", "Hugging Face":
+		fields["max_tokens"] = byokMaxOutputTokens
+		fields["response_format"] = map[string]string{"type": "json_object"}
+		if provider.name == "Qwen" {
+			fields["enable_thinking"] = false
+		}
 	case "OpenRouter":
 		fields["max_tokens"] = byokMaxOutputTokens
 		fields["provider"] = map[string]any{"data_collection": "deny", "require_parameters": true}
+	default:
+		fields["max_tokens"] = byokMaxOutputTokens
 	}
 	payload, err := json.Marshal(fields)
 	if err != nil {
