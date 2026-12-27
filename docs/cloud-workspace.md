@@ -20,7 +20,13 @@ Create a dedicated inference key, select its provider, and opt in for the task. 
 | Anthropic | Claude Haiku 5.5 | Create an inference key in a dedicated Claude workspace and [set a workspace spend limit](https://platform.claude.com/docs/en/manage-claude/spend-limits). |
 | Groq | Qwen 3.8 27B | Create a [dedicated project key](https://console.groq.com/docs/projects) and review [Groq's data controls](https://console.groq.com/docs/your-data). |
 
-The day pass covers Compile's cloud execution and workspace queue. The provider bills inference separately. Compile caps output at 2,048 tokens per model call and limits tasks to 18 steps and 10 minutes. Compile can check the spending limit on OpenRouter keys. For Anthropic and Groq, the provider manages account and project spending outside Compile.
+| Qwen | Qwen Plus | Use an Alibaba Cloud Model Studio Beijing DashScope inference key. For a different region or workspace-specific URL, configure a private Custom endpoint. |
+| Mistral | Mistral Small 4 | Use a Mistral workspace inference key. |
+| Meta | Muse Spark 1.3 | Use a Meta Model API key. |
+| NVIDIA | Qwen4 35B A3B | Use an NVIDIA API Catalog inference key. |
+| Hugging Face | Qwen3 Coder Next | Use a fine-grained Hugging Face token with Inference Providers permission. Hugging Face routes the request to Parasail. |
+
+The day pass covers Compile's cloud execution and workspace queue. The provider bills inference separately. Compile caps output at 2,048 tokens per model call and limits tasks to 18 steps and 10 minutes. Compile can check the spending limit on OpenRouter keys. For the other providers, the provider manages account and project spending outside Compile. A model listing can be public. For these catalogs, the inference request is where the provider enforces key access and quota.
 
 Compile sends the key to its cloud worker over HTTPS. The application holds the credential only in process memory for that task and does not send it to the test sandbox. Close Compile after you see the queued confirmation. If the cloud worker restarts, queued and running personal-key jobs fail because there is no saved key. You can review completed results afterward. An API call already in flight can still be billed after cancellation.
 
@@ -61,7 +67,7 @@ Compile sends the key to its cloud worker over HTTPS. The application holds the 
 4. Set `VITE_COMPILE_CLOUD_WORKSPACE_URL` to the staging worker's HTTPS origin in the desktop build, alongside the existing Supabase and credits settings. Leave the URL empty in public builds during the pilot. Submit a small Node.js fixture with a failing test. Close Compile once the task is queued. Reopen it, check the diff and test result, then verify the ledger against the model calls. Also check cancellation while waiting behind occupied inference slots, another account's access, stale local edits, and removal of the test sandbox.
 5. For the personal-key pilot, apply `20261226000000_cloud_byok_passes.sql` to staging and set `COMPILE_CLOUD_BYOK_ENABLED=true` on both the worker and the credits Edge Function. Use the same pilot account allowlist on both services. Set `VITE_COMPILE_CLOUD_BYOK=true` when building the dedicated client. Keep HTTPS request-body logging and crash dumps disabled for the worker and reverse proxy. Use encrypted swap or disable swap on the worker host. Verify the pass debit, cancel a queued task to confirm its allowance is unchanged, then close and reopen the IDE after submitting an authorized task. Verify one pass start, the OpenRouter activity record, and the proposed edit.
 
-6. To add Anthropic and Groq to the staging pilot, configure `COMPILE_CLOUD_BYOK_DIRECT_ENABLED=true` on the worker and `VITE_COMPILE_CLOUD_BYOK_DIRECT=true` when building the dedicated client. The existing pass migration and credits function cover all supported models. Confirm the coordinator can reach `api.anthropic.com` and `api.groq.com` over HTTPS while keeping the test sandboxes offline. Use small provider budgets to repeat the close-and-reopen test with each direct provider. Confirm the same pass is reused, each executed task uses one start, and each inference request appears on the selected provider account.
+6. To add Anthropic, Groq, Qwen, Mistral, Meta, NVIDIA, and Hugging Face to the staging pilot, configure `COMPILE_CLOUD_BYOK_DIRECT_ENABLED=true` on the worker and `VITE_COMPILE_CLOUD_BYOK_DIRECT=true` when building the dedicated client. The existing pass migration and credits function cover all supported models. Confirm the coordinator can reach the selected provider APIs over HTTPS while keeping the test sandboxes offline. Use small provider budgets to repeat the close-and-reopen test with each direct provider. Confirm the same pass is reused, each executed task uses one start, and each inference request appears on the selected provider account.
 
 Nirvana references: [Agent Sandbox VMs](https://docs.nirvanalabs.io/cloud/compute/agent-sandboxes/agent-sandboxes-vm/) and [Sandbox lifecycle API](https://docs.nirvanalabs.io/cloud/compute/agent-sandboxes/api-reference).
 
@@ -81,3 +87,18 @@ LoadCredential=openai-api-key:/etc/compile-workspace-credentials/openai
 ```
 
 Restart the worker. Build the dedicated client with `VITE_COMPILE_CLOUD_PRIVATE_PROVIDERS=gemini,deepseek,openai`, listing only the providers configured on your worker. In **Run in background · Personal API key**, choose Gemini 3.5 Flash-Lite, DeepSeek V4.1 Flash, or GPT-5.4 mini. The worker reads the credential from its service credentials directory. The desktop sends the model selection and task consent. Keep this configuration private and test each provider with a synthetic workspace before expanding use.
+
+
+## Use a Custom or Open Source endpoint on a private pilot worker
+
+Set `COMPILE_CLOUD_CUSTOM_BASE_URL` and `COMPILE_CLOUD_CUSTOM_MODEL` for a custom model, or `COMPILE_CLOUD_OSS_BASE_URL` and `COMPILE_CLOUD_OSS_MODEL` for an open-source model. Give the worker an HTTPS OpenAI-compatible API base URL that exposes authenticated `GET /models` and `POST /chat/completions`. The model must be listed by its configured ID and accept bounded, non-streaming chat requests. An open-source runtime on the laptop needs to be hosted somewhere the worker can reach while the laptop is off.
+
+Load the matching worker credential with systemd, using a dedicated inference token. Add only the lines for the profiles you configured.
+
+```ini
+[Service]
+LoadCredential=custom-api-key:/etc/compile-workspace-credentials/custom
+LoadCredential=oss-api-key:/etc/compile-workspace-credentials/oss
+```
+
+Add `custom`, `oss`, or both to `VITE_COMPILE_CLOUD_PRIVATE_PROVIDERS` in the dedicated pilot build. The worker takes the URL, model and key from its own configuration and serves a single approved account. The desktop sends task consent and a provider selection. Run a synthetic workspace task with each configured endpoint before allowing real project data.
