@@ -201,6 +201,7 @@ function DiagramEditor({ draftKey, modelLabel, aiConfig, onClose, onOpenCode }) 
   const { nodes, edges } = graph
   const node = nodes.find((item) => item.selected)
   const edge = !node && edges.find((item) => item.selected)
+  const SelectionIcon = node ? KIND_ICONS[node.data.kind] || Network : GitFork
   const diagram = useMemo(() => diagramForAgent({ graph, kind }), [graph, kind])
   const signature = JSON.stringify(diagram)
   const isPrevious = generation && (generation.signature !== signature ||
@@ -525,7 +526,8 @@ function DiagramEditor({ draftKey, modelLabel, aiConfig, onClose, onOpenCode }) 
         <GitFork size={19} aria-hidden="true" />
         <h2 id="diagram-title">Diagram Canvas</h2>
         <span className={'diagram-draft-status' + (fileStatus?.error || storageError ? ' diagram-status-error' : '')} role="status">
-          {fileStatus?.message || storageError || 'Local project'}
+          {fileStatus && !fileStatus.error && <Check size={13} aria-hidden="true" />}
+          <span>{fileStatus?.message || storageError || 'Local project'}</span>
         </span>
         <button className="diagram-button" type="button" onClick={() => saveExport(true)} disabled={fileBusy || !nodes.length}>
           <Download size={15} aria-hidden="true" /> Export SVG
@@ -571,7 +573,7 @@ function DiagramEditor({ draftKey, modelLabel, aiConfig, onClose, onOpenCode }) 
             onNodesChange={updateNodes} onEdgesChange={updateEdges} onConnect={connect} isValidConnection={validConnection}
             deleteKeyCode={DELETE_KEYS} minZoom={0.2} maxZoom={2.5} proOptions={{ hideAttribution: true }}
           >
-            <Background variant={BackgroundVariant.Dots} gap={22} size={1.4} color="var(--diagram-grid)" />
+            <Background variant={BackgroundVariant.Dots} gap={24} size={1.1} color="var(--diagram-grid)" />
             <Controls aria-label="Canvas view" showInteractive={false} />
           </ReactFlow>
           <div className="diagram-tools" role="group" aria-label="Add a block">
@@ -628,9 +630,9 @@ function DiagramEditor({ draftKey, modelLabel, aiConfig, onClose, onOpenCode }) 
 
         <aside className="diagram-inspector" aria-label="Diagram details and AI agent">
           {(node || edge) && (
-            <section className="diagram-section">
+            <section className="diagram-section diagram-selection">
               <div className="diagram-section-title">
-                <h3>{node ? NODE_KINDS[node.data.kind].label : 'Connection'}</h3>
+                <h3><SelectionIcon size={16} aria-hidden="true" />{node ? NODE_KINDS[node.data.kind].label : 'Connection'}</h3>
                 <button type="button" className="diagram-icon-button" aria-label="Delete selection"
                   onClick={() => node
                     ? updateNodes([{ type: 'remove', id: node.id }])

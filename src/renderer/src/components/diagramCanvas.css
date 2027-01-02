@@ -1,6 +1,11 @@
 .diagram-dialog {
-  --diagram-edge: color-mix(in srgb, var(--text-muted) 76%, var(--accent-color));
-  --diagram-grid: color-mix(in srgb, var(--bg-deep) 61%, var(--text-muted));
+  --diagram-edge: color-mix(in srgb, var(--text-muted) 82%, var(--bg-deep));
+  --diagram-grid: color-mix(in srgb, var(--bg-deep) 74%, var(--text-muted));
+  --diagram-outline: color-mix(in srgb, var(--border-base) 78%, var(--text-muted));
+  --diagram-panel: color-mix(in srgb, var(--bg-sidebar) 84%, var(--bg-deep));
+  --diagram-part-accent: var(--accent-cyan, var(--accent-color));
+  accent-color: var(--accent-color);
+  caret-color: var(--accent-color);
   width: calc(100vw - 28px);
   height: calc(100vh - 28px);
   max-width: none;
@@ -17,7 +22,12 @@
 
 .diagram-dialog[open] {
   display: grid;
-  grid-template-rows: 50px minmax(0, 1fr);
+  grid-template-rows: 48px 44px minmax(0, 1fr);
+}
+
+.diagram-dialog ::selection {
+  background: var(--selection-bg, var(--bg-active));
+  color: var(--text-bright);
 }
 
 .diagram-dialog::backdrop {
@@ -27,9 +37,9 @@
 .diagram-header {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   min-width: 0;
-  padding: 0 16px;
+  padding: 0 14px 0 17px;
   border-bottom: 1px solid var(--border-base);
   background: var(--bg-activity);
 }
@@ -42,20 +52,36 @@
 .diagram-header h2 {
   margin: 0;
   color: var(--text-bright);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 650;
 }
 
 .diagram-draft-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   margin-left: auto;
+  padding-right: 3px;
   color: var(--text-muted);
   font-size: 12px;
   text-align: right;
 }
 
+.diagram-draft-status > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diagram-draft-status > svg {
+  flex-shrink: 0;
+  color: var(--accent-green, var(--accent-color));
+}
+
 .diagram-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(296px, 328px);
+  grid-template-columns: minmax(0, 1fr) clamp(292px, 25vw, 344px);
   min-height: 0;
 }
 
@@ -72,8 +98,8 @@
   --xy-edge-stroke-selected-default: var(--accent-color);
   --xy-edge-stroke-width-default: 1.6;
   --xy-connectionline-stroke-default: var(--accent-color);
-  --xy-edge-label-background-color-default: var(--bg-elevated);
-  --xy-edge-label-color-default: var(--text-bright);
+  --xy-edge-label-background-color-default: var(--bg-surface);
+  --xy-edge-label-color-default: var(--text-primary);
   --xy-controls-button-background-color-default: var(--bg-surface);
   --xy-controls-button-background-color-hover-default: var(--bg-hover);
   --xy-controls-button-color-default: var(--text-primary);
@@ -89,34 +115,43 @@
 }
 
 .diagram-stage .react-flow__edge-text {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 550;
 }
 
 .diagram-stage .react-flow__handle {
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--bg-deep);
-  background: var(--diagram-edge);
+  width: 14px;
+  height: 14px;
+  border: 0;
+  background: transparent;
 }
 
-.diagram-stage .react-flow__handle:hover,
-.diagram-stage .react-flow__handle.connectingfrom,
-.diagram-stage .react-flow__handle.valid {
+.diagram-stage .react-flow__handle::after {
+  position: absolute;
+  inset: 3px;
+  border: 1px solid var(--diagram-edge);
+  border-radius: 50%;
+  background: var(--bg-deep);
+  content: "";
+  pointer-events: none;
+}
+
+.diagram-stage .react-flow__node:is(:hover, .selected) .react-flow__handle::after,
+.diagram-stage .react-flow__handle:is(:hover, .connectingfrom, .valid)::after {
+  border-color: var(--accent-color);
   background: var(--accent-color);
 }
 
 .diagram-node-body {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   width: 156px;
   min-height: 65px;
   padding: 10px 12px;
-  border: 1px solid var(--border-base);
-  border-left: 3px solid var(--accent-color);
-  border-radius: 6px;
-  background: var(--bg-elevated);
+  border: 1px solid var(--diagram-outline);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-elevated) 72%, var(--bg-surface));
   color: var(--text-bright);
   font-size: 13px;
   font-weight: 600;
@@ -124,47 +159,42 @@
 }
 
 .diagram-node-body > svg {
+  box-sizing: content-box;
   flex: 0 0 auto;
+  padding: 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
   color: var(--accent-color);
-}
-
-.diagram-node-decision {
-  border-left-color: var(--accent-yellow);
 }
 
 .diagram-node-decision > svg {
   color: var(--accent-yellow);
 }
 
-.diagram-node-data {
-  border-left-color: var(--accent-cyan);
-}
-
 .diagram-node-data > svg {
-  color: var(--accent-cyan);
+  color: var(--diagram-part-accent);
 }
 
 .diagram-node-note {
   border-style: dashed;
-  border-left-width: 1px;
   color: var(--text-primary);
 }
 
-.diagram-stage .react-flow__node.selected .diagram-node-body {
-  outline: 2px solid var(--accent-color);
-  outline-offset: 2px;
+.diagram-node-note > svg {
+  color: var(--text-secondary);
 }
 
 .diagram-tools {
   position: absolute;
   z-index: 6;
-  top: 16px;
-  left: 16px;
+  top: 15px;
+  left: 15px;
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
-  max-width: calc(100% - 32px);
-  padding: 4px;
+  gap: 2px;
+  max-width: calc(100% - 30px);
+  padding: 3px;
   border: 1px solid var(--border-base);
   border-radius: 8px;
   background: var(--bg-activity);
@@ -197,12 +227,14 @@
 }
 
 .diagram-tools .diagram-button {
+  min-height: 30px;
+  padding-inline: 8px;
   border-color: transparent;
   background: transparent;
 }
 
 .diagram-button:hover:not(:disabled),
-.diagram-icon-button:hover {
+.diagram-icon-button:hover:not(:disabled) {
   border-color: var(--border-base);
   background: var(--bg-hover);
   color: var(--text-bright);
@@ -266,13 +298,25 @@
   min-width: 0;
   overflow: auto;
   border-left: 1px solid var(--border-base);
-  background: var(--bg-sidebar);
+  background: var(--diagram-panel);
   scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-base) transparent;
 }
 
 .diagram-section {
-  padding: 16px;
+  padding: 18px 17px 20px;
+}
+
+.diagram-selection {
+  padding-top: 13px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--border-base);
+  background: var(--bg-sidebar);
+}
+
+.diagram-selection .diagram-section-title h3 > svg {
+  color: var(--text-secondary);
 }
 
 .diagram-section-title {
@@ -309,7 +353,7 @@
 
 .diagram-field {
   display: block;
-  margin: 10px 0 12px;
+  margin: 12px 0;
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 600;
@@ -318,11 +362,11 @@
 .diagram-field :is(input, select, textarea) {
   display: block;
   width: 100%;
-  min-height: 33px;
-  margin-top: 5px;
-  padding: 7px 8px;
+  min-height: 34px;
+  margin-top: 6px;
+  padding: 7px 9px;
   border: 1px solid var(--border-base);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--bg-input);
   color: var(--text-primary);
   font: inherit;
@@ -331,7 +375,23 @@
 }
 
 .diagram-field textarea {
+  line-height: 1.45;
   resize: vertical;
+}
+
+.diagram-field textarea::placeholder,
+.diagram-library-search input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.diagram-agent-form > .diagram-actions {
+  margin-top: 14px;
+}
+
+.diagram-agent-form .diagram-primary {
+  min-height: 35px;
+  flex: 1 0 auto;
 }
 
 .diagram-optional {
@@ -401,9 +461,6 @@
   background: transparent;
 }
 
-.diagram-dialog[open] {
-  grid-template-rows: 50px 43px minmax(0, 1fr);
-}
 
 .diagram-status-error {
   color: var(--accent-rose);
@@ -415,9 +472,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  padding: 0 11px;
+  padding: 0 11px 0 14px;
   border-bottom: 1px solid var(--border-base);
   background: var(--bg-surface);
 }
@@ -425,7 +482,7 @@
 .diagram-board-tabs {
   display: flex;
   align-items: stretch;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
   height: 100%;
   overflow-x: auto;
@@ -440,7 +497,8 @@
   flex: 0 0 auto;
   overflow: hidden;
   border: 0;
-  border-top: 2px solid transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: 5px 5px 0 0;
   background: transparent;
   color: var(--text-muted);
   font: inherit;
@@ -456,9 +514,10 @@
 }
 
 .diagram-board-tab[aria-pressed="true"] {
-  border-top-color: var(--accent-color);
+  border-bottom-color: var(--accent-color);
   background: var(--bg-deep);
   color: var(--text-bright);
+  font-weight: 650;
 }
 
 .diagram-project-actions {
@@ -521,15 +580,21 @@
 }
 
 .diagram-tools .diagram-stack-toggle {
+  margin-left: 4px;
   border-color: var(--border-base);
-  background: var(--bg-elevated);
+  background: var(--bg-surface);
+}
+
+.diagram-tools .diagram-stack-toggle[aria-expanded="true"] {
+  border-color: var(--diagram-part-accent);
+  background: var(--bg-active);
 }
 
 .diagram-stack-toggle svg,
 .diagram-tech-item svg:first-child,
 .diagram-node-technology > svg,
 .diagram-participant-head > svg {
-  color: var(--accent-cyan, var(--accent-color));
+  color: var(--diagram-part-accent);
 }
 
 .diagram-library,
@@ -659,10 +724,6 @@
   -webkit-line-clamp: 2;
 }
 
-.diagram-node-technology {
-  border-left-color: var(--accent-cyan, var(--accent-color));
-}
-
 .diagram-entity,
 .diagram-participant-head {
   overflow: hidden;
@@ -744,9 +805,12 @@
   pointer-events: auto;
 }
 
-.diagram-stage .diagram-message-port.diagram-receive-port {
-  background: var(--bg-elevated);
-  border-color: var(--diagram-edge);
+.diagram-stage .diagram-message-port::after {
+  inset: 2px;
+}
+
+.diagram-stage .diagram-send-port::after {
+  background: var(--diagram-edge);
 }
 
 .diagram-lane {
@@ -759,8 +823,9 @@
   font-weight: 650;
 }
 
-.diagram-stage .react-flow__node.selected :is(.diagram-entity, .diagram-participant-head, .diagram-lane) {
-  outline: 2px solid var(--accent-color);
+.diagram-stage .react-flow__node.selected :is(.diagram-node-body, .diagram-entity, .diagram-participant-head, .diagram-lane) {
+  border-color: var(--accent-color);
+  outline: 1px solid var(--accent-color);
   outline-offset: 2px;
 }
 
