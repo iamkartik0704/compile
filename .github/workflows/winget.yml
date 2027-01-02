@@ -1,0 +1,22 @@
+name: Publish to WinGet
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to publish (e.g. v2.0.9)"
+        required: true
+        type: string
+
+jobs:
+  publish:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: KartikChawla.Compile
+          token: ${{ secrets.WINGET_TOKEN }}
+          installers-regex: '\.exe$'
+          release-tag: ${{ inputs.release_tag || github.event.release.tag_name }}
