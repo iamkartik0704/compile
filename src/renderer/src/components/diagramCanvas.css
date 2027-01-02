@@ -377,7 +377,7 @@
   user-select: text;
 }
 
-@media (max-width: 740px) {
+@media (max-width: 850px) {
   .diagram-dialog {
     width: calc(100vw - 12px);
     height: calc(100vh - 12px);
@@ -399,4 +399,401 @@
   padding: 0;
   border: 0;
   background: transparent;
+}
+
+.diagram-dialog[open] {
+  grid-template-rows: 50px 43px minmax(0, 1fr);
+}
+
+.diagram-status-error {
+  color: var(--accent-rose);
+}
+
+.diagram-project-bar {
+  position: relative;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 11px;
+  border-bottom: 1px solid var(--border-base);
+  background: var(--bg-surface);
+}
+
+.diagram-board-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.diagram-board-tab {
+  min-width: 0;
+  max-width: 192px;
+  min-height: 33px;
+  padding: 0 12px;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 0;
+  border-top: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.diagram-board-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.diagram-board-tab[aria-pressed="true"] {
+  border-top-color: var(--accent-color);
+  background: var(--bg-deep);
+  color: var(--text-bright);
+}
+
+.diagram-project-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+}
+
+.diagram-project-menu {
+  position: relative;
+}
+
+.diagram-project-menu summary {
+  list-style: none;
+}
+
+.diagram-project-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.diagram-project-menu-list {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 9px);
+  right: 0;
+  display: grid;
+  width: 190px;
+  gap: 3px;
+  padding: 5px;
+  border: 1px solid var(--border-base);
+  border-radius: 6px;
+  background: var(--bg-activity);
+  box-shadow: var(--shadow-lg);
+}
+
+.diagram-project-menu-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.diagram-project-menu-list button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-bright);
+}
+
+.diagram-project-menu-list button:disabled {
+  opacity: .46;
+  cursor: default;
+}
+
+.diagram-tools .diagram-stack-toggle {
+  border-color: var(--border-base);
+  background: var(--bg-elevated);
+}
+
+.diagram-stack-toggle svg,
+.diagram-tech-item svg:first-child,
+.diagram-node-technology > svg,
+.diagram-participant-head > svg {
+  color: var(--accent-cyan, var(--accent-color));
+}
+
+.diagram-library,
+.diagram-board-confirm {
+  position: absolute;
+  z-index: 7;
+  top: 67px;
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  width: min(304px, calc(100% - 32px));
+  max-height: calc(100% - 84px);
+  padding: 11px;
+  overflow: hidden;
+  border: 1px solid var(--border-base);
+  border-radius: 8px;
+  background: var(--bg-activity);
+  box-shadow: var(--shadow-lg);
+}
+
+.diagram-library-templates {
+  width: min(434px, calc(100% - 32px));
+}
+
+.diagram-library-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 7px 0 5px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-base);
+  border-radius: 5px;
+  color: var(--text-muted);
+  background: var(--bg-input);
+}
+
+.diagram-library-search input {
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.diagram-library-search input:focus-visible {
+  outline-offset: 3px;
+}
+
+.diagram-library-options,
+.diagram-template-options {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.diagram-tech-group h4 {
+  margin: 10px 5px 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.diagram-tech-item,
+.diagram-template-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 7px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.diagram-tech-item:hover,
+.diagram-template-item:hover {
+  border-color: var(--border-base);
+  background: var(--bg-hover);
+}
+
+.diagram-tech-item svg:last-child {
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.diagram-template-item {
+  display: grid;
+  gap: 4px;
+  padding: 9px;
+  border-bottom-color: var(--border-subtle);
+  line-height: 1.4;
+}
+
+.diagram-template-item > span:first-child {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--text-bright);
+}
+
+.diagram-template-item small,
+.diagram-template-item > span:last-child {
+  color: var(--text-muted);
+}
+
+.diagram-board-confirm {
+  top: 75px;
+  z-index: 9;
+}
+
+.diagram-board-confirm p {
+  margin: 4px 0 12px;
+}
+
+.diagram-node-body > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.diagram-node-technology {
+  border-left-color: var(--accent-cyan, var(--accent-color));
+}
+
+.diagram-entity,
+.diagram-participant-head {
+  overflow: hidden;
+  border: 1px solid var(--border-base);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.diagram-entity-head,
+.diagram-participant-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px;
+  color: var(--text-bright);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.diagram-entity-head > span,
+.diagram-participant-head > span,
+.diagram-entity li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diagram-entity-head svg {
+  flex-shrink: 0;
+  color: var(--accent-color);
+}
+
+.diagram-entity ul {
+  margin: 0;
+  padding: 1px 0 0;
+  border-top: 1px solid var(--border-base);
+  list-style: none;
+}
+
+.diagram-entity li {
+  padding: 2px 10px;
+  color: var(--text-secondary);
+  font: 12px/17px Consolas, monospace;
+}
+
+.diagram-participant {
+  position: relative;
+  pointer-events: none;
+}
+
+.diagram-participant-head {
+  position: relative;
+  z-index: 1;
+  height: 46px;
+  pointer-events: auto;
+}
+
+.diagram-participant-head > svg {
+  flex-shrink: 0;
+}
+
+.diagram-lifeline {
+  position: absolute;
+  top: 45px;
+  bottom: 0;
+  left: 50%;
+  height: auto;
+  border-left: 1px dashed var(--diagram-edge);
+}
+
+.diagram-stage .react-flow__handle.diagram-message-port {
+  width: 10px;
+  height: 10px;
+  z-index: 1;
+  border-width: 1px;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+
+.diagram-stage .diagram-message-port.diagram-receive-port {
+  background: var(--bg-elevated);
+  border-color: var(--diagram-edge);
+}
+
+.diagram-lane {
+  padding: 9px 12px;
+  border: 1px dashed var(--border-hover);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-elevated) 64%, transparent);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.diagram-stage .react-flow__node.selected :is(.diagram-entity, .diagram-participant-head, .diagram-lane) {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.diagram-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.diagram-checkbox input {
+  accent-color: var(--accent-color);
+}
+
+.diagram-message-label {
+  position: absolute;
+  z-index: 2;
+  max-width: 220px;
+  padding: 2px 5px;
+  overflow: hidden;
+  transform: translate(-50%, -50%);
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  color: var(--text-bright);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.diagram-icon-button:disabled {
+  opacity: .42;
+  cursor: default;
 }

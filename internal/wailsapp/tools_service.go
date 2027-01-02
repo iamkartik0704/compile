@@ -101,21 +101,66 @@ func (s *ToolsService) ExportCppReplay(format, content string) (string, error) {
 		return "", errors.New("use the " + extension + " extension for this replay")
 	}
 
-	// Stage the write in the chosen directory, so a failed write preserves an existing file.
-	staged, err := os.CreateTemp(filepath.Dir(path), ".compile-replay-*")
-	if err != nil {
+	if err := writeSelectedExport(path, content, ".compile-replay-*"); err != nil {
 		return "", err
+	}
+	return path, nil
+}
+
+// ExportDiagram writes only to a destination explicitly chosen in the native save dialog.
+func (s *ToolsService) ExportDiagram(format, name, content string) (string, error) {
+	var extension, filter string
+	switch format {
+	case "svg":
+		extension, filter = ".svg", "SVG diagram"
+	case "project":
+		extension, filter = ".json", "Canvas project"
+	default:
+		return "", errors.New("choose SVG or canvas project export")
+	}
+	if len(content) == 0 || len(content) > 2<<20 {
+		return "", errors.New("diagram export is empty or exceeds 2 MiB")
+	}
+	app := s.getApp()
+	if app == nil {
+		return "", errors.New("application not initialized")
+	}
+	filename := "compile-diagram" + extension
+	if extension == ".json" {
+		filename = "canvas-project.compile-diagrams.json"
+	} else if name != "" && len(name) <= 240 && !strings.ContainsAny(name, "\\/:*?\"<>|\x00") {
+		filename = name + extension
+	}
+	path, err := app.Dialog.SaveFile().
+		SetMessage("Export "+filter).
+		SetFilename(filename).
+		AddFilter(filter, "*"+extension).
+		PromptForSingleSelection()
+	if err != nil || path == "" {
+		return "", err
+	}
+	if !strings.EqualFold(filepath.Ext(path), extension) {
+		return "", errors.New("use the " + extension + " extension for this export")
+	}
+	if err := writeSelectedExport(path, content, ".compile-diagram-*"); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// Stage the write in the chosen directory so a failure preserves an existing file.
+func writeSelectedExport(path, content, pattern string) error {
+	staged, err := os.CreateTemp(filepath.Dir(path), pattern)
+	if err != nil {
+		return err
 	}
 	defer os.Remove(staged.Name())
 	_, writeErr := staged.WriteString(content)
 	closeErr := staged.Close()
 	if err := errors.Join(writeErr, closeErr); err != nil {
-		return "", err
+		return err
 	}
-	if err := os.Rename(staged.Name(), path); err != nil {
-		return "", err
-	}
-	return path, nil
+	return os.Rename(staged.Name(), path)
 }
 
 func (s *ToolsService) RunCommand(ctx context.Context, command, cwd string) tools.CommandResult {

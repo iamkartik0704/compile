@@ -951,6 +951,7 @@ export function installWailsApiBridge() {
     },
 
     exportCppReplay: (format, content) => ToolsService.ExportCppReplay(format, content),
+    exportDiagram: (format, name, content) => ToolsService.ExportDiagram(format, name, content),
 
     // DSA Explainer Runner (Live — backed by Go ToolsService)
     runInstrumentedCode: async (payload = {}) => {

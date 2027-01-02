@@ -25,6 +25,17 @@ export function ExportCppReplay(format, content) {
 }
 
 /**
+ * ExportDiagram writes only to a destination explicitly chosen in the native save dialog.
+ * @param {string} format
+ * @param {string} name
+ * @param {string} content
+ * @returns {$CancellablePromise<string>}
+ */
+export function ExportDiagram(format, name, content) {
+    return $Call.ByID(3250176365, format, name, content);
+}
+
+/**
  * @param {string} filePath
  * @returns {$CancellablePromise<$models.WasmContentResult>}
  */
