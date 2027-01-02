@@ -45,9 +45,16 @@
   gap: 8px;
 }
 
-.workbench-layout-buttons,
-.workbench-window-buttons {
+.workbench-layout-buttons {
   gap: 3px;
+}
+
+.workbench-window-buttons {
+  gap: 8px;
+}
+
+.workbench-window-buttons > .workbench-icon-button {
+  min-width: 32px;
 }
 
 .workbench-icon-button,
