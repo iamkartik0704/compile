@@ -13,6 +13,7 @@ import { Plus, Play, Bug, Maximize2, Minimize2, Trash2, CheckCircle, Circle, Ref
 import { getEnclosingScope } from './utils/astParser'
 import { CodebaseVisualizer } from './components/CodebaseVisualizer'
 import { DSAExplainer } from './components/DSAExplainer'
+import { DiagramCanvas } from './components/DiagramCanvas'
 import { CIReplayAttachment, CIReplayTrace } from './components/CIReplayAttachment'
 import { WorkspaceTaskOptions, WorkspaceTaskReview } from './components/WorkspaceTask'
 import CloudWorkspaceTasks from './components/CloudWorkspaceTasks'
@@ -590,6 +591,7 @@ function App() {
   const [showExplorer, setShowExplorer] = useState(true)
   const [rightPanel, setRightPanel] = useState(null)
   const [showVisualizer, setShowVisualizer] = useState(false)
+  const [showDiagram, setShowDiagram] = useState(false)
   const [dsaExplainer, setDsaExplainer] = useState(null) // null | { code, language }
   const [toast, setToast] = useState(null)
   const [missingToolchain, setMissingToolchain] = useState(null)
@@ -832,6 +834,13 @@ function App() {
     return () => window.removeEventListener('settings-changed', handleSettingsChanged)
   }, [])
 
+  const openDiagramCode = (filename, code) => {
+    const id = 'untitled:' + crypto.randomUUID() + '-' + filename
+    setOpenFiles(files => [...files, { name: filename, path: id, suggestedName: filename, initialContent: code, isDirty: true }])
+    setActiveFile(id)
+    setShowDiagram(false)
+  }
+
   const saveActiveFile = async () => {
     if (!activeFile) return
     if (typeof window.getEditorValue === 'function') {
@@ -841,7 +850,7 @@ function App() {
         if (window.api.showSaveDialog) {
           const newPath = await window.api.showSaveDialog({
             title: 'Save Untitled File',
-            defaultPath: 'Untitled.txt'
+            defaultPath: openFiles.find(file => file.path === activeFile)?.suggestedName || 'Untitled.txt'
           });
           if (newPath) {
             await window.api.saveFileContents(newPath, content);
@@ -1774,6 +1783,7 @@ the new code
 
   useEffect(() => {
     const handleGlobalKeyDown = (e) => {
+      if (e.target instanceof Element && e.target.closest('.diagram-dialog')) return
       if (useShortcutStore.getState().isEditing) return;
       if (e.repeat) return;
 
@@ -3096,6 +3106,7 @@ the new code
                 name: 'View', items: [
                   { label: 'Command Palette...', shortcutId: 'general.commandPalette', shortcut: 'Ctrl+Shift+P', action: () => setQuickOpen({ input: '>' }) },
                   { label: 'Open View...', action: () => window.dispatchEvent(new CustomEvent('editor-action', { detail: 'editor.action.quickCommand' })) },
+                  { label: 'Diagram Canvas', action: () => setShowDiagram(true) },
                   { type: 'separator' },
                   {
                     label: 'Zoom', hasSubmenu: true, submenu: [
@@ -3397,6 +3408,7 @@ the new code
         <ActivityBar
           projectRoot={projectRoot}
           onShowVisualizer={() => setShowVisualizer(true)}
+          onShowDiagram={() => setShowDiagram(true)}
           onShowDsaExplainer={() => setDsaExplainer({ code: '', language: 'javascript' })}
           onShowGitTimeline={() => setShowGitTimeline(true)}
           onOpenFile={handleOpenFile}
@@ -4582,6 +4594,22 @@ the new code
             getCommands={getQuickOpenCommands}
             onOpenFile={openFromQuickOpen}
             onClose={() => setQuickOpen(null)}
+          />
+        )}
+
+        {showDiagram && (
+          <DiagramCanvas
+            key={projectRoot || 'no-project'}
+            draftKey={'compile:diagram-draft:' + JSON.stringify(projectRoot)}
+            modelLabel={selectedModel === 'auto' ? 'Auto' : getModelName(selectedModel)}
+            aiConfig={{
+              model: selectedModel,
+              customConfig: selectedModel === 'custom'
+                ? { baseURL: customBaseUrl.trim(), modelId: customModelId.trim() }
+                : undefined
+            }}
+            onClose={() => setShowDiagram(false)}
+            onOpenCode={openDiagramCode}
           />
         )}
 

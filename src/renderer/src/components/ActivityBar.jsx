@@ -1,8 +1,8 @@
 import React, { useEffect, useState, useRef } from 'react'
-import { Files, Search, GitBranch, GitCommit, Blocks, Settings, Database, Box, Anchor, FolderHeart, Send, Bug, User, ChevronRight, PlayCircle } from 'lucide-react'
+import { Files, Search, GitBranch, GitCommit, Blocks, Settings, Database, Box, Anchor, FolderHeart, Send, Bug, User, ChevronRight, PlayCircle, GitFork } from 'lucide-react'
 import { useAppStore } from '../store/appStore'
 
-export function ActivityBar({ projectRoot, onShowVisualizer, onShowDsaExplainer, onShowGitTimeline, onOpenFile }) {
+export function ActivityBar({ projectRoot, onShowVisualizer, onShowDiagram, onShowDsaExplainer, onShowGitTimeline, onOpenFile }) {
   const { activePanel, setActivePanel, extensions } = useAppStore()
   const [gitCount, setGitCount] = useState(0)
   const [showSettingsMenu, setShowSettingsMenu] = useState(false)
@@ -129,6 +129,16 @@ export function ActivityBar({ projectRoot, onShowVisualizer, onShowDsaExplainer,
         >
           <Database size={24} strokeWidth={1.5} />
         </div>
+        <button
+          className="activity-item diagram-activity-item"
+          type="button"
+          title="Diagram Canvas"
+          aria-label="Diagram Canvas"
+          onClick={onShowDiagram}
+        >
+          <GitFork size={24} strokeWidth={1.5} aria-hidden="true" />
+        </button>
+
         <div
           className="activity-item"
           title="DSA Explainer"

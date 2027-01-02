@@ -678,6 +678,33 @@ export function installWailsApiBridge() {
         };
       }
     },
+    generateDiagramCode: async (prompt, config, signal) => {
+      const emitEvent = 'diagram-code:' + crypto.randomUUID();
+      const options = await withHostedCredits({ ...config, emitEvent });
+      signal.throwIfAborted();
+
+      let text = '';
+      let call;
+      const unsubscribe = bindSingleEvent(emitEvent, (chunk) => {
+        if (typeof chunk === 'string') text += chunk;
+      });
+      const cancel = () => { void Promise.resolve(call?.cancel()).catch(() => {}); };
+      try {
+        call = AIService.SendInlineAIPrompt(prompt, options);
+        signal.addEventListener('abort', cancel, { once: true });
+        const result = await call;
+        signal.throwIfAborted();
+        if (result?.status !== 'done') {
+          throw new Error(result?.error || 'The AI provider could not generate code.');
+        }
+        const notice = text.match(/^\/\/ [⚠ℹ]\uFE0F?\s*(.*)/);
+        if (notice) throw new Error(notice[1] || 'Choose a configured AI model in the AI Agent.');
+        return text;
+      } finally {
+        signal.removeEventListener('abort', cancel);
+        unsubscribe();
+      }
+    },
     getAiCompletion: async (prompt, config = {}) => {
       try {
         return await AIService.GetAICompletion(prompt || "", await withHostedCredits(config || {}));
